@@ -73,7 +73,7 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
     ) -> tuple[MultiAgentDict, MultiAgentDict]:
         """Reset."""
         # self.scenario_name, self.config = self.config_fn()
-        cv2.destroyAllWindows()
+        # cv2.destroyAllWindows()
         self.sim = self.initialize_simulator(self.config)
         self.initialize_agent_episode_flag()
         obs = self.get_obs(self.terminated, self.truncated)
@@ -312,7 +312,9 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
             # OpenCV ウィンドウに表示
             cv2.imshow("SimpleBattleFieldViewer", img)
             # cv2.waitKey(int(1000 / fps))  # 描画間隔
-            cv2.waitKey(RENDER_FPS)
+            key = cv2.waitKey(RENDER_FPS) & 0xFF
+            if key==ord("q"):
+                exit()
         else:
             raise NotImplementedError
 
