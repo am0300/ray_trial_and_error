@@ -9,14 +9,21 @@
   - [Examples](https://docs.ray.io/en/latest/rllib/rllib-examples.html#examples)
 
 ## Installation
-- build image and up container
-  - `./docker_build.sh`
-- up container
-  - `./docker_up.sh`
-- stop container
-  - `./docker_stop.sh`
-- stop and remove container
-  - `./docker_down.sh`
+
+Docker Compose v2 以降を使用します。Dockerfile の作業ディレクトリは `/app` です。
+`compose.yaml` でソースをマウントし、コンテナ内のシステム Python で実行します。
+PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環境が必要です。
+
+| 操作 | コマンド |
+| --- | --- |
+| 初回起動・依存関係変更後の再ビルド | `./docker_build.sh` |
+| 起動 | `./docker_up.sh` |
+| シェルを開く | `docker compose exec rayrl bash` |
+| 停止 | `./docker_stop.sh` |
+| 停止してコンテナとネットワークを削除 | `./docker_down.sh` |
+
+起動後は `sleep infinity` で待機します。学習は以下のスクリプトで開始します。
+コンテナ内だけに保存したログやチェックポイントは削除・再作成前に退避してください。
 
 ## Execution
 - kodoku_samples
@@ -36,8 +43,9 @@
       ```
     - NewAPIStackは厳格になっておりterminatedされたagentがobsに含まれるバグにより落ちる
 - ray_examples
-  - 実行したいファイルの実行コマンドのコメントアウトを外して下さい
-  - `./run_ray_samples.sh`
+  - 既定のサンプルを実行する場合は `./run_ray_example.sh`
+  - ファイル名と引数を指定する例
+    - `./run_ray_example.sh pretraining_single_agent_training_multi_agent.py --num-agents 2`
 
 ## Bug fix
 - see issues

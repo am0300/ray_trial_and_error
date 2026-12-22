@@ -24,7 +24,7 @@ COPY requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --torch-backend=cpu -r /tmp/requirements.txt
 
-# docker-compose.yaml mounts the sample directories here.
+# compose.yaml mounts the sample directories here.
 WORKDIR /app
 
 CMD ["sleep", "infinity"]
