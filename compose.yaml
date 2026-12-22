@@ -6,7 +6,6 @@ services:
     shm_size: "1gb"
     volumes:
       - ./kodoku_samples:/app/kodoku_samples
-      - ./ray_examples:/app/ray_examples
       # WSLg display sockets for OpenCV
       - /tmp/.X11-unix:/tmp/.X11-unix
       - /mnt/wslg:/mnt/wslg

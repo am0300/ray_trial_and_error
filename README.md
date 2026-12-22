@@ -5,8 +5,6 @@
 - 以下のソースコードを改造
 - kodoku_samples
   - [KODOKU](https://github.com/Kajune/KODOKU)
-- ray_examples
-  - [Examples](https://docs.ray.io/en/latest/rllib/rllib-examples.html#examples)
 
 ## Installation
 
@@ -42,10 +40,6 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
       enable_rl_module_and_learner=True,
       ```
     - NewAPIStackは厳格になっておりterminatedされたagentがobsに含まれるバグにより落ちる
-- ray_examples
-  - 既定のサンプルを実行する場合は `./run_ray_example.sh`
-  - ファイル名と引数を指定する例
-    - `./run_ray_example.sh pretraining_single_agent_training_multi_agent.py --num-agents 2`
 
 ## Bug fix
 - see issues

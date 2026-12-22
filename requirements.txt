@@ -10,8 +10,6 @@ numba
 torch
 torchvision
 
-# Additional environments and development tools
-open-spiel
-pygame
+# Development tools
 mypy
 ruff
