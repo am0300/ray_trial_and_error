@@ -1,0 +1,17 @@
+# Ray and KODOKU
+ray[data,rllib,train,tune]
+numpy
+pydantic
+tensorboard
+opencv-python
+numba
+
+# PyTorch (CPU wheels selected by the Dockerfile)
+torch
+torchvision
+
+# Additional environments and development tools
+open-spiel
+pygame
+mypy
+ruff
