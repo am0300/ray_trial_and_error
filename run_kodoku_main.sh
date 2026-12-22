@@ -1,1 +1,5 @@
-docker exec -it rayrl uv run --active python ./kodoku_samples/main.py
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")"
+exec ./scripts/run_python.sh ./kodoku_samples/main.py "$@"
