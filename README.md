@@ -25,7 +25,7 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
 
 ## 設定
 
-通常学習、Ray Tune、カスタム実験は、起動時に以下の YAML を読み込みます。
+通常学習と Ray Tune は、起動時に以下の YAML を読み込みます。
 
 - `kodoku_samples/configs/train_config.yaml` で学習アルゴリズムや学習率を設定します。
 - `kodoku_samples/configs/simulation_config.yaml` でフィールド、ユニット、制限時間を設定します。
@@ -39,8 +39,6 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
     - `./run_kodoku_main.sh`
   - ray_tune
     - `./run_kodoku_main_tune.sh`
-  - ray_tune custom experiment
-    - `./run_kodoku_main_tune_custom.sh`
   - NewAPIStackにする方法
     - kodoku_samples/main.pyのimportをLogCallbacksNewAPIに変更
     - kodoku_samples/kodoku/trainer.pyの以下をTrueに変更
