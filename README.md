@@ -23,6 +23,15 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
 起動後は `sleep infinity` で待機します。学習は以下のスクリプトで開始します。
 コンテナ内だけに保存したログやチェックポイントは削除・再作成前に退避してください。
 
+## 設定
+
+通常学習、Ray Tune、カスタム実験は、起動時に以下の YAML を読み込みます。
+
+- `kodoku_samples/configs/train_config.yaml` で学習アルゴリズムや学習率を設定します。
+- `kodoku_samples/configs/simulation_config.yaml` でフィールド、ユニット、制限時間を設定します。
+
+設定値の変更は次回の実行から反映されます。YAML の編集だけならイメージの再ビルドは不要です。
+
 ## Execution
 - kodoku_samples
   - OldAPIStackで安定して実行可能

@@ -2,6 +2,7 @@
 ray[data,rllib,train,tune]
 numpy
 pydantic
+PyYAML
 tensorboard
 opencv-python
 numba
