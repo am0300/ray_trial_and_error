@@ -33,20 +33,27 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
 設定値の変更は次回の実行から反映されます。YAML の編集だけならイメージの再ビルドは不要です。
 
 ## Execution
-- kodoku_samples
-  - OldAPIStackで安定して実行可能
-  - manual
-    - `./run_kodoku_main.sh`
-  - ray_tune
-    - `./run_kodoku_main_tune.sh`
-  - NewAPIStackにする方法
-    - kodoku_samples/main.pyのimportをLogCallbacksNewAPIに変更
-    - kodoku_samples/kodoku/trainer.pyの以下をTrueに変更
-      ```
-      enable_env_runner_and_connector_v2=True,
-      enable_rl_module_and_learner=True,
-      ```
-    - NewAPIStackは厳格になっておりterminatedされたagentがobsに含まれるバグにより落ちる
+
+Ray 2.61.0 の RLModule、Learner、EnvRunner、ConnectorV2 を使います。
+依存関係の更新後は `./docker_build.sh` で再ビルドしてください。
+
+- `./run_kodoku_main.sh` は PPO を10イテレーション学習し、最後に評価します。
+  `/app/log_dir/latest_log.json` に直近のイベント集計とモジュール別の平均リターンを保存します。
+  エピソードが完了しない区間ではリターンが空になる場合があります。
+- `./run_kodoku_main_tune.sh` は同じ設定で Tune を実行し、2イテレーションごとと終了時に
+  `/app/log_dir` 以下にチェックポイントを保存します。
+- `train_config.yaml` の `environment.env_config.render` を `false` にすると描画を停止できます。
+  DISPLAY が設定されていない環境では自動的に描画を無効にします。
+
+攻撃側のエージェントは `atk`、防御側は `def` のモジュールを共有します。
+`training.train_batch_size_per_learner` は Learner ごとのバッチサイズです。
+`rl_module.model_config` でモデルを設定できます。
+
+## Tests
+
+```sh
+docker compose exec rayrl python -m unittest discover -s kodoku_samples/tests -t kodoku_samples
+```
 
 ## Bug fix
 - see issues

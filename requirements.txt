@@ -1,5 +1,5 @@
 # Ray and KODOKU
-ray[data,rllib,train,tune]
+ray[data,rllib,train,tune]==2.61.0
 numpy
 pydantic
 PyYAML

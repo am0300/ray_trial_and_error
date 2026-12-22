@@ -5,14 +5,14 @@ import json
 from kodoku.config_loader import load_configs
 from kodoku.env import SimpleBattlefieldEnv
 from kodoku.trainer import KODOKUTrainer
-from kodoku.utils import LogCallbacksOldAPI as LogCallbacks
-
-# from kodoku.utils import LogCallbacksNewAPI as LogCallbacks
+from kodoku.utils import LogCallbacks
 
 
 def callback(trainer: KODOKUTrainer, epoch: int, result: dict):
-    log = trainer.log()
-    json.dump(log, open("./log_dir/latest_log.json", "w"), indent=2)
+    path = trainer.log_dir / "latest_log.json"
+    path.write_text(
+        json.dumps(trainer.log(), indent=2, allow_nan=False), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":
@@ -25,6 +25,8 @@ if __name__ == "__main__":
         env_config=simulation_config,
     )
 
-    trainer.train(10, epoch_callback=callback)
-    trainer.evaluate()
-    trainer.shutdown()
+    try:
+        trainer.train(10, epoch_callback=callback)
+        trainer.evaluate()
+    finally:
+        trainer.shutdown()

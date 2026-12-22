@@ -22,7 +22,6 @@ class SimpleBattlefieldUnit:
     def step(self, zoc: float, pos_min: np.ndarray, pos_max: np.ndarray) -> None:
         """Unitの行動を1step進める."""
         if self.hp <= 0:
-            print(f"+++++ unit name: {self.name} is destroyed. +++++")
             return
 
         self.pos += self.speed * self.accel * (1 - zoc)

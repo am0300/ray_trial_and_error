@@ -13,6 +13,8 @@ class SimpleBattlefieldSimulator:
     def __init__(
         self,
         config: Config,
+        *,
+        rng: np.random.Generator | None = None,
     ) -> None:
         """シミュレーションの初期化."""
         self.depth = config.depth  # 戦場の奥行
@@ -20,7 +22,8 @@ class SimpleBattlefieldSimulator:
         self.timelimit = config.timelimit  # 戦闘時間
         self.def_line = config.def_line
 
-        rng = np.random.default_rng()
+        if rng is None:
+            rng = np.random.default_rng()
         self.atk_units = [
             SimpleBattlefieldUnit(
                 Unit(

@@ -3,10 +3,9 @@ from collections.abc import Callable
 
 import numpy as np
 from ray.rllib.algorithms import Algorithm
-from ray.rllib.evaluation.episode_v2 import EpisodeV2
+from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
+from ray.rllib.utils.metrics import ENV_RUNNER_RESULTS, EPISODE_MODULE_RETURN_MEAN
 from ray.rllib.utils.typing import ResultDict
-
-from kodoku.utils import ScheduleScaler
 
 
 class PolicyMappingManager(metaclass=ABCMeta):
@@ -15,14 +14,14 @@ class PolicyMappingManager(metaclass=ABCMeta):
         self,
         agent_id: str,
         policy_id: str,
-        episode: EpisodeV2,
+        episode: MultiAgentEpisode,
     ) -> str:
         """Subpolicy to policy mapping function.
 
         Args:
             agent_id (str): Agent name
             policy_id (str): Policy name
-            episode (EpisodeV2): Episode instance
+            episode (MultiAgentEpisode): Episode instance
 
         Raises:
             NotImplementedError: Description
@@ -45,7 +44,7 @@ class PolicyMappingManager(metaclass=ABCMeta):
         self,
         trainer: Algorithm,
         result: ResultDict,
-        reward_list: list[dict],
+        reward_list: dict[str, dict],
     ) -> None:
         """Update policy mapping according to training result, if necessary.
 
@@ -68,7 +67,7 @@ class DefaultPolicyMappingManager(PolicyMappingManager):
         self,
         agent_id: str,
         policy_id: str,
-        episode: EpisodeV2,
+        episode: MultiAgentEpisode,
     ) -> str:
         return policy_id
 
@@ -79,7 +78,7 @@ class DefaultPolicyMappingManager(PolicyMappingManager):
         self,
         trainer: Algorithm,
         result: ResultDict,
-        reward_list: list[dict],
+        reward_list: dict[str, dict],
     ) -> None:
         return
 
@@ -108,8 +107,8 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         """
         self.agent_force_mapping_fn = agent_force_mapping_fn
         self.num_subpolicies = num_subpolicies
-        self.episode_policy_mapping: dict[int, tuple[int, int]] = {}
-        self.episode_agent_mapping: dict[int, dict[str, str]] = {}
+        self.episode_policy_mapping: dict[str, dict[str, int]] = {}
+        self.episode_agent_mapping: dict[str, dict[str, str]] = {}
         self.match_results = [
             [[] for ri in range(self.num_subpolicies)]
             for bi in range(self.num_subpolicies)
@@ -162,31 +161,33 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         self,
         agent_id: str,
         policy_id: str,
-        episode: EpisodeV2,
+        episode: MultiAgentEpisode,
     ) -> str:
         """Maps policy to subpolicy.
 
         Args:
             agent_id (str): agent id (Used to determine policy_id)
             policy_id (str): policy id
-            episode (EpisodeV2): episode instance
+            episode (MultiAgentEpisode): episode instance
 
         Returns:
             str: subpolicy id
 
         """
-        if episode.episode_id not in self.episode_policy_mapping:
-            self.episode_policy_mapping[episode.episode_id] = self.policy_selection()
-            self.episode_agent_mapping[episode.episode_id] = {}
+        if episode is None:
+            return self.subpolicy_name(policy_id, 0)
+        if episode.id_ not in self.episode_policy_mapping:
+            self.episode_policy_mapping[episode.id_] = self.policy_selection()
+            self.episode_agent_mapping[episode.id_] = {}
 
         force = self.agent_force_mapping_fn(agent_id)
         assert force == "blufor" or force == "redfor", (
             'agent_force_mapping_fn must return "blufor" or "redfor".'
         )
-        self.episode_agent_mapping[episode.episode_id][agent_id] = force
+        self.episode_agent_mapping[episode.id_][agent_id] = force
         return self.subpolicy_name(
             policy_id,
-            self.episode_policy_mapping[episode.episode_id][force],
+            self.episode_policy_mapping[episode.id_][force],
         )
 
     def get_policy_mapping_list(self, policy_id: str) -> list[str]:
@@ -205,7 +206,7 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         self,
         trainer: Algorithm,
         result: ResultDict,
-        reward_list: list[dict],
+        reward_list: dict[str, dict],
     ) -> None:
         """Update policy configuration.
 
@@ -217,7 +218,7 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
             reward_list (List[Dict]): Reward list
 
         """
-        cum_rewards, match_matrix, policy_force_mapping = self.compute_match_results(
+        _, match_matrix, policy_force_mapping = self.compute_match_results(
             reward_list,
             ma_length=len(reward_list) // (self.num_subpolicies**2),
         )
@@ -228,34 +229,32 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
             assert isinstance(self.p, np.ndarray) and self.p.shape == (
                 self.num_subpolicies,
                 self.num_subpolicies,
-            ), "subpolicy_priority_fn must return (%d, %d) matrix." % (
-                self.num_subpolicies,
-                self.num_subpolicies,
-            )
+            ), f"Expected a square priority matrix of size {self.num_subpolicies}"
 
         if self.wolf_fn is not None:
-            for policy_id in policy_force_mapping:
-                forces = list(set(policy_force_mapping[policy_id]))
-                if len(forces) == 1:
-                    policy = trainer.get_policy(policy_id)
-                    scale = self.wolf_fn(result["policy_reward_mean"][policy_id])
+            returns = result[ENV_RUNNER_RESULTS].get(EPISODE_MODULE_RETURN_MEAN, {})
+            scales = {
+                mid: self.wolf_fn(returns[mid])
+                for mid, forces in policy_force_mapping.items()
+                if len(set(forces)) == 1
+                and mid in returns
+                and np.isfinite(returns[mid])
+            }
 
-                    if isinstance(policy._lr_schedule, ScheduleScaler):
-                        policy._lr_schedule = ScheduleScaler(
-                            policy._lr_schedule.schedule,
-                            scale,
-                        )
-                    else:
-                        policy._lr_schedule = ScheduleScaler(policy._lr_schedule, scale)
-                else:
-                    print(
-                        "Policy %s was not configured by wolf_fn because it was used in both blufor and redfor."
-                        % policy_id,
-                    )
+            def update_rates(learner):
+                for mid, scale in scales.items():
+                    for _, optimizer in learner.get_optimizers_for_module(mid):
+                        for group in optimizer.param_groups:
+                            base = group.setdefault("initial_lr", group["lr"])
+                            group["lr"] = base * scale
+
+            for response in trainer.learner_group.foreach_learner(update_rates):
+                if not response.ok:
+                    raise response.get()
 
     def compute_match_results(
         self,
-        reward_list: list[dict],
+        reward_list: dict[str, dict],
         ma_length: int = 1000,
     ) -> tuple[dict[str, list[float]], np.ndarray, dict[str, list[str]]]:
         """Compute blufor vs redfor subpolicy reward matrix.
@@ -286,10 +285,7 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
             for (agent_id, subpolicy_id), reward in reward_dict.items():
                 force = self.episode_agent_mapping[episode_id][agent_id]
                 if force not in cum_reward_list:
-                    print(
-                        "Unknown force %s in FictitiousSelfPlayManager"
-                        % self.episode_agent_mapping[episode_id][agent_id],
-                    )
+                    raise ValueError(f"Unknown force: {force}")
 
                 cum_reward_list[force].append(reward)
 
@@ -342,9 +338,9 @@ class SelfPlayManager(FictitiousSelfPlayManager):
     def __init__(
         self,
         agent_force_mapping_fn: Callable[[str], str],
-        wolf_fn: Callable[[float, float], float] | None = None,
+        wolf_fn: Callable[[float], float] | None = None,
     ):
-        super().__init__(agent_force_mapping_fn, 1, wolf_fn)
+        super().__init__(agent_force_mapping_fn, 1, wolf_fn=wolf_fn)
 
     def subpolicy_name(self, policy_id: str, index: int) -> str:
         return policy_id
