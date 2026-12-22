@@ -1,32 +1,30 @@
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim-trixie
 
-# 必須 OS パッケージをインストール
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libgl1 \
-    libglib2.0-0 \
-    curl \
-    vim \
-    x11-apps \
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_SYSTEM_PYTHON=1 \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy
+
+# OpenMP and OpenCV's X11 backend for WSLg.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        libatomic1 \
+        libgl1 \
+        libglib2.0-0t64 \
+        libgomp1 \
+        libsm6 \
+        libxext6 \
     && rm -rf /var/lib/apt/lists/*
 
-# home directoryの変更
+COPY requirements.txt /tmp/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --torch-backend=cpu -r /tmp/requirements.txt
+
+# docker-compose.yaml mounts the sample directories here.
 WORKDIR /app
 
-# uvを使ってpythonパッケージをインストール
-RUN uv init ./
-RUN uv add ray
-RUN uv add ray[rllib]
-RUN uv add ray[tune]
-RUN uv add ray[train]
-RUN uv add ray[data]
-RUN uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-RUN uv add tensorboard
-RUN uv add opencv-python
-RUN uv add numba
-RUN uv add mypy
-RUN uv add ruff
-RUN uv add open_spiel
-RUN uv add pygame
-
-CMD [ "bash" ]
+CMD ["sleep", "infinity"]
