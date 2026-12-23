@@ -49,11 +49,32 @@ Ray 2.61.0 の RLModule、Learner、EnvRunner、ConnectorV2 を使います。
 `training.train_batch_size_per_learner` は Learner ごとのバッチサイズです。
 `rl_module.model_config` でモデルを設定できます。
 
-## Tests
+## 実装と設定の注意点
+
+- 環境の入出力を `kodoku/env.py`、観測順を `observation.py`、報酬を `reward.py` で管理します。
+  戦闘の進行、数値計算、描画はそれぞれ `simulator/engine.py`、`physics.py`、`renderer.py` が担当します。
+- 学習設定の最上位とシミュレーション設定で未定義のキーを指定するとエラーになります。
+  `environment.env_config` の値はシミュレーション設定より優先されます。
+  描画時の待ち時間は `render_delay_ms` で指定できます（既定値は1ミリ秒）。
+- `ATK_APPROACH` は従来の挙動を維持し、0を返します。
+- オプションの自己対戦で `compute_match_results` に渡すのは新たに完了した対戦だけです。
+  集計すると割り当てを解放し、戦略の組ごとに直近 `history_limit` 件（既定1,000件）の結果を残します。
+  中断した対戦は `discard_episode(episode_id)` で解放します。
+
+## テストと計測
+
+リポジトリ直下から実行します。単体テストだけを実行する場合は pytest に
+`kodoku_samples/tests/unit` を指定します。全件実行時には CPU で両陣営の PPO 更新も確認します。
 
 ```sh
-docker compose exec rayrl python -m unittest discover -s kodoku_samples/tests -t kodoku_samples
+docker compose exec rayrl python -m pytest -q
+docker compose exec rayrl ruff check kodoku_samples
+docker compose exec rayrl ruff format --check kodoku_samples
+docker compose exec rayrl mypy kodoku_samples
+docker compose exec -e PYTHONPATH=/app/kodoku_samples rayrl python kodoku_samples/benchmarks/battlefield.py
 ```
 
-## Bug fix
-- see issues
+ベンチマークは固定シードで全員の行動をゼロにし、描画なしで3回の中央値を表示します。
+`step` は観測生成を含み、`obs` は観測生成単体です。学習や初期化の時間は含みません。
+`peak` は初期化後の100ステップを tracemalloc で測ったピークです。
+観測順を保持する固定配列（総数 N に対して N² 個の整数）やプロセス全体の使用量は含みません。

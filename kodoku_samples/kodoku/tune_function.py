@@ -1,27 +1,34 @@
-"""Run the multi-agent experiment through Ray Tune."""
+"""Ray Tuneでの学習とチェックポイント管理。"""
 
 from pathlib import Path
+from typing import Any
 
-import ray
 from ray import tune
+from ray.rllib.callbacks.callbacks import RLlibCallback
 from ray.rllib.utils.metrics import (
     ENV_RUNNER_RESULTS,
     EPISODE_MODULE_RETURN_MEAN,
     EPISODE_RETURN_MEAN,
 )
+from ray.tune.result_grid import ResultGrid
 
 from kodoku.algorithm import get_algorithm_config
+from kodoku.env_wrapper import MultiEnvWrapper
+from kodoku.policy import PolicyMappingManager
+from kodoku.runtime import ray_session
+from kodoku.schemas import TrainingConfig
 
 
 def tune_function(
-    log_dir,
-    env_class,
-    callbacks,
-    train_config,
-    env_config,
-    policy_mapping_manager=None,
-    ray_config=None,
-):
+    log_dir: str,
+    env_class: type[MultiEnvWrapper],
+    callbacks: type[RLlibCallback],
+    train_config: TrainingConfig,
+    env_config: dict[str, Any],
+    policy_mapping_manager: PolicyMappingManager | None = None,
+    ray_config: dict[str, Any] | None = None,
+) -> ResultGrid:
+    """通常学習と同じ設定で試行し、失敗した場合は元の例外を連鎖させる。"""
     config = get_algorithm_config(
         train_config, env_class, env_config, callbacks, policy_mapping_manager
     )
@@ -30,15 +37,12 @@ def tune_function(
             "training_iteration": "epoch",
             f"{ENV_RUNNER_RESULTS}/{EPISODE_RETURN_MEAN}": "return",
             **{
-                f"{ENV_RUNNER_RESULTS}/{EPISODE_MODULE_RETURN_MEAN}/{mid}": mid
-                for mid in sorted(config.policies)
+                f"{ENV_RUNNER_RESULTS}/{EPISODE_MODULE_RETURN_MEAN}/{module_id}": module_id
+                for module_id in sorted(config.policies)
             },
         }
     )
-    owns_ray = not ray.is_initialized()
-    if owns_ray:
-        ray.init(**(ray_config or {}))
-    try:
+    with ray_session(ray_config):
         tuner = tune.Tuner(
             config.algo_class,
             param_space=config,
@@ -56,6 +60,3 @@ def tune_function(
         if results.errors:
             raise RuntimeError("Tune trial failed") from results.errors[0]
         return results
-    finally:
-        if owns_ray:
-            ray.shutdown()
