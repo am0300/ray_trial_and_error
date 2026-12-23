@@ -12,3 +12,12 @@ def attack_reward(events: Mapping[str, float]) -> float:
         + events.get("ATK_BREACH", 0)
         - events.get("ATK_EXTINCT", 0)
     )
+
+
+def symmetric_reward(events: Mapping[str, float]) -> float:
+    """撃破数の差と勝敗を評価する。陣営を入れ替えると符号だけが反転する。"""
+    return float(
+        0.1 * (events["DEF_KILLED"] - events["ATK_KILLED"])
+        + events.get("DEF_EXTINCT", 0)
+        - events.get("ATK_EXTINCT", 0)
+    )

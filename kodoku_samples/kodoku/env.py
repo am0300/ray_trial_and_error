@@ -11,7 +11,7 @@ from ray.rllib.utils.typing import MultiAgentDict
 
 from kodoku.env_wrapper import MultiEnvWrapper
 from kodoku.observation import Observations, build_observations
-from kodoku.reward import attack_reward
+from kodoku.reward import attack_reward, symmetric_reward
 from kodoku.schemas import Config
 from simulator.engine import SimpleBattlefieldSimulator
 
@@ -25,7 +25,7 @@ type StepResult = tuple[
 
 
 class SimpleBattlefieldEnv(MultiEnvWrapper):
-    """非対称型RL環境."""
+    """対戦ルールと方策の共有を独立して指定できる戦場環境。"""
 
     def __init__(self, config: dict[str, Any]) -> None:
         """環境の初期化."""
@@ -45,24 +45,32 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
         ]
         self._indices = {name: i for i, name in enumerate(self.possible_agents)}
         self.agents = self.possible_agents.copy()
-        spaces_by_team = self.get_spaces()
-        self.observation_spaces = {a: spaces_by_team[a[:3]][0] for a in self.agents}
-        self.action_spaces = {a: spaces_by_team[a[:3]][1] for a in self.agents}
+        self._modules = {
+            agent: "common" if self.config.share_policy else agent[:3]
+            for agent in self.agents
+        }
+        spaces_by_module = self.get_spaces()
+        self.observation_spaces = {
+            a: spaces_by_module[m][0] for a, m in self._modules.items()
+        }
+        self.action_spaces = {
+            a: spaces_by_module[m][1] for a, m in self._modules.items()
+        }
 
     def get_spaces(self) -> dict[str, tuple[spaces.Box, spaces.Box]]:
-        """両チームの観測空間と行動空間を返す。"""
+        """学習モジュールごとに観測空間と行動空間を返す。"""
         obs = spaces.Box(0, 1, (3 * len(self.possible_agents),), dtype=np.float32)
         act = spaces.Box(-1, 1, (2,), dtype=np.float32)
-        return {"atk": (obs, act), "def": (obs, act)}
+        return dict.fromkeys(self._modules.values(), (obs, act))
 
     def get_policy_mapping_fn(self) -> Callable[[str, MultiAgentEpisode | None], str]:
-        """複数桁のIDを含めて各ユニットをチームへ割り当てる。"""
-        teams = {agent: agent[:3] for agent in self.possible_agents}
+        """環境本体をキャプチャせずにエージェントを方策に割り当てる。"""
+        modules = self._modules
 
         def mapping(
             agent_id: str, episode: MultiAgentEpisode | None, **kwargs: Any
         ) -> str:
-            return teams[agent_id]
+            return modules[agent_id]
 
         return mapping
 
@@ -85,9 +93,13 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
                     state.accel[index] = action_dict[unit.name]
 
         events = self.events = self.sim.step()
-        done = bool(events.get("ATK_BREACH") or events.get("ATK_EXTINCT"))
+        if self.sim.uses_defense_line:
+            done = bool(events.get("ATK_BREACH") or events.get("ATK_EXTINCT"))
+            reward = attack_reward(events)
+        else:
+            done = bool(events.get("ATK_EXTINCT") or events.get("DEF_EXTINCT"))
+            reward = symmetric_reward(events)
         timeout = not done and bool(events.get("TIMELIMIT"))
-        reward = attack_reward(events)
         rewards = {a: reward if a.startswith("atk") else -reward for a in self.agents}
         hp = np.concatenate((self.sim.attackers.state.hp, self.sim.defenders.state.hp))
         terminated = {

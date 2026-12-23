@@ -1,0 +1,76 @@
+"""勝敗・報酬・方策共有を独立して検証する。"""
+
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from kodoku.env import SimpleBattlefieldEnv
+from kodoku.schemas import Config
+
+
+def battlefield(**options):
+    config = dict(
+        battle_mode="symmetric",
+        atk_num=4,
+        def_num=4,
+        atk_unit_speed=0.05,
+        def_unit_speed=0.05,
+        atk_unit_range=0.1,
+        def_unit_range=0.1,
+    )
+    env = SimpleBattlefieldEnv({**config, **options})
+    env.reset(seed=9)
+    return env
+
+
+def advance(env):
+    return env.step({name: np.zeros(2, dtype=np.float32) for name in env.agents})
+
+
+@pytest.mark.parametrize(
+    ("attack", "defense", "score"), [(1, 0, 1.2), (0, 1, -1.2), (1, 1, 0)]
+)
+def test_simultaneous_combat_on_final_step(attack, defense, score):
+    env = battlefield(atk_unit_power=attack, def_unit_power=defense, timelimit=1)
+    # 4体中2体が同じ場所で撃ち合い、残りの2体は離れている。
+    for team in (env.sim.attackers, env.sim.defenders):
+        team.state.pos[:2] = [[1, 0.1], [1, 0.9]]
+    obs, reward, done, truncated, _ = advance(env)
+    assert not obs and all(done.values()) and not any(truncated.values())
+    assert reward["atk0"] == pytest.approx(score)
+    assert reward["def0"] == pytest.approx(-score)
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_line_is_ignored_even_after_crossing(shared):
+    env = battlefield(share_policy=shared, timelimit=2)
+    env.sim.attackers.state.pos[:] = [0.51, 0]
+    env.sim.defenders.state.pos[:] = [0, 1]
+    actions = {name: np.array([-1, 0]) for name in env.agents}
+    obs, rewards, done, timeout, _ = env.step(actions)
+    assert obs and not done["__all__"] and not timeout["__all__"]
+    assert "ATK_BREACH" not in env.events
+    assert env.events["ATK_APPROACH"] == 0 and not any(rewards.values())
+    obs, _, done, timeout, _ = advance(env)
+    assert obs and timeout["__all__"] and not done["__all__"]
+
+
+def test_asymmetric_defender_losses_do_not_end_match():
+    env = battlefield(battle_mode="asymmetric")
+    env.sim.defenders.state.hp[:2] = 0
+    _, _, done, _, _ = advance(env)
+    assert env.events["DEF_EXTINCT"] and not done["__all__"]
+
+
+def test_odd_team_size():
+    env = battlefield(def_num=3)
+    env.sim.defenders.state.hp[0] = 0
+    assert not advance(env)[2]["__all__"]
+    env.sim.defenders.state.hp[1] = 0
+    assert advance(env)[2]["__all__"]
+
+
+def test_defaults_and_validation():
+    assert Config().battle_mode == "asymmetric" and not Config().share_policy
+    with pytest.raises(ValidationError):
+        Config(battle_mode="sym")
