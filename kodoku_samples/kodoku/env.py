@@ -13,6 +13,7 @@ from kodoku.env_wrapper import MultiEnvWrapper
 from kodoku.observation import Observations, build_observations
 from kodoku.reward import attack_reward, symmetric_reward
 from kodoku.schemas import Config
+from kodoku.self_play.outcome import Finish, finish
 from simulator.engine import SimpleBattlefieldSimulator
 
 type StepResult = tuple[
@@ -34,6 +35,7 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
         self.render_enabled = self.config.render and bool(os.getenv("DISPLAY"))
         self.sim: SimpleBattlefieldSimulator
         self._window_open = False
+        self.finish: Finish | None = None
         self.events: dict[str, float] = {}
         self.possible_agents = [
             f"{team}{i}"
@@ -81,6 +83,7 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
         super().reset(seed=seed, options=options)
         self.sim = SimpleBattlefieldSimulator(self.config, rng=self.np_random)
         self.events = {}
+        self.finish = None
         self.agents = self.possible_agents.copy()
         return self.get_obs(), {}
 
@@ -93,13 +96,16 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
                     state.accel[index] = action_dict[unit.name]
 
         events = self.events = self.sim.step()
-        if self.sim.uses_defense_line:
-            done = bool(events.get("ATK_BREACH") or events.get("ATK_EXTINCT"))
-            reward = attack_reward(events)
-        else:
-            done = bool(events.get("ATK_EXTINCT") or events.get("DEF_EXTINCT"))
-            reward = symmetric_reward(events)
-        timeout = not done and bool(events.get("TIMELIMIT"))
+        self.finish = finish(
+            events, defense_line=self.sim.uses_defense_line, length=self.sim.elapsed
+        )
+        timeout = self.finish is not None and self.finish.timeout
+        done = self.finish is not None and not timeout
+        reward = (
+            attack_reward(events)
+            if self.sim.uses_defense_line
+            else symmetric_reward(events)
+        )
         rewards = {a: reward if a.startswith("atk") else -reward for a in self.agents}
         hp = np.concatenate((self.sim.attackers.state.hp, self.sim.defenders.state.hp))
         terminated = {
