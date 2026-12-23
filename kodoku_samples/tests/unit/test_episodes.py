@@ -37,12 +37,14 @@ def test_match_spans_multiple_rollouts(mode, shared):
         assert not drain(runner)
         runner.sample(num_timesteps=4)
         (match,) = drain(runner)
-        for (name, module), reward in match.rewards.items():
-            blue = name.startswith("atk")
-            base = "common" if shared else name[:3]
-            assert module == f"{base}_{match.pair['blufor' if blue else 'redfor']}"
-            expected = 0.0 if mode == "symmetric" else (-0.5 if blue else 0.5)
-            assert reward == pytest.approx(expected)
+        attack, defense = ("common", "common") if shared else ("atk", "def")
+        assert match.attacker_id == f"{attack}_{match.attacker_strategy}"
+        assert match.defender_id == f"{defense}_{match.defender_strategy}"
+        assert match.attacker_count == simulation["atk_num"]
+        assert match.defender_count == simulation["def_num"]
+        expected = 0.0 if mode == "symmetric" else 0.5
+        assert match.attacker_return == pytest.approx(-expected * match.attacker_count)
+        assert match.defender_return == pytest.approx(expected * match.defender_count)
         assert not drain(runner)
     finally:
         runner.stop()

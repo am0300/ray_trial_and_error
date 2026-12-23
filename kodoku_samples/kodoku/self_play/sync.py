@@ -1,8 +1,7 @@
 """完了した対戦を回収して勝敗を集計し、戦略と学習率を更新する。"""
 
-from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass
+from itertools import chain
 from typing import Any
 
 from ray.rllib.algorithms.algorithm import Algorithm
@@ -10,32 +9,47 @@ from ray.rllib.callbacks.callbacks import RLlibCallback
 from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
 
 from kodoku.schemas import SelfPlayConfig
+from kodoku.self_play.factory import force_for
 from kodoku.self_play.outcome import Finish
-from kodoku.self_play.policy import FictitiousSelfPlayManager, Rewards
-from kodoku.self_play.statistics import MatchStatistics
+from kodoku.self_play.policy import FictitiousSelfPlayManager
+from kodoku.self_play.statistics import MatchResult, MatchStatistics
 
 _PAIR = "kodoku_match"
 
 
-@dataclass(slots=True)
-class Match:
-    """分割されたサンプルをつなぎ直した1対戦の記録。"""
+def collect_match(
+    episode: MultiAgentEpisode,
+    previous: list[MultiAgentEpisode],
+    end: Finish | None,
+    team_for: Callable[[str], str],
+) -> MatchResult:
+    """断片をまたぐユニットを一度だけ数え、撃破前のリターンも含める。"""
+    seen: set[str] = set()
+    counts = {"blufor": 0, "redfor": 0}
+    returns = {"blufor": 0.0, "redfor": 0.0}
+    ids: dict[str, str] = {}
+    for chunk in chain(previous, (episode,)):
+        for agent, part in chunk.agent_episodes.items():
+            team = team_for(agent)
+            returns[team] += float(part.get_return())
+            if agent in seen:
+                continue
+            seen.add(agent)
+            ids[team] = part.module_id
+            counts[team] += 1
 
-    episode_id: str
-    pair: dict[str, int]
-    rewards: dict[tuple[str, str], float]
-    end: Finish | None
-
-    def record(self, stats: MatchStatistics) -> None:
-        """各陣営のリターンを集計し、勝敗がある対戦を記録する。"""
-        if self.end is None:
-            return
-        totals: defaultdict[str, float] = defaultdict(float)
-        teams = {}
-        for (agent, module), value in self.rewards.items():
-            totals[module] += value
-            teams[agent[:3]] = module
-        stats.record(self.end, teams["atk"], teams["def"], totals)
+    pair = episode.custom_data.get(_PAIR, {})
+    return MatchResult(
+        ids["blufor"],
+        ids["redfor"],
+        returns["blufor"],
+        returns["redfor"],
+        counts["blufor"],
+        counts["redfor"],
+        pair.get("blufor", 0),
+        pair.get("redfor", 0),
+        end,
+    )
 
 
 class MatchRouter:
@@ -50,8 +64,9 @@ class MatchRouter:
         """各ワーカーが独立した送信待ちキューを持つ。"""
         self.mapping = mapping
         self.manager = manager
+        self.team_for = manager.agent_force_mapping_fn if manager else force_for
         self.options = options or SelfPlayConfig()
-        self.pending: list[Match] = []
+        self.pending: list[MatchResult] = []
 
     def __call__(
         self, agent_id: str, episode: MultiAgentEpisode | None, **kwargs: Any
@@ -72,7 +87,7 @@ class MatchRouter:
         return self.manager.subpolicy_name(team, episode.custom_data[_PAIR][force])
 
 
-def drain(runner: Any) -> list[Match]:
+def drain(runner: Any) -> list[MatchResult]:
     """回収したバッチは次の学習反復へ持ち越さない。"""
     router: MatchRouter = runner.config.policy_mapping_fn
     matches, router.pending = router.pending, []
@@ -100,10 +115,6 @@ class MatchCallbacks(RLlibCallback):
         """途中で撃破されたエージェントも含め、評価用の対戦は除外する。"""
         if env_runner.config.in_evaluation:
             return
-        totals: defaultdict[tuple[str, str], float] = defaultdict(float)
-        for chunk in [*prev_episode_chunks, episode]:
-            for agent, part in chunk.agent_episodes.items():
-                totals[agent, part.module_id] += float(part.get_return())
         router: MatchRouter = env_runner.config.policy_mapping_fn
         end = (
             getattr(env.envs[env_index].unwrapped, "finish", None)
@@ -111,7 +122,7 @@ class MatchCallbacks(RLlibCallback):
             else None
         )
         router.pending.append(
-            Match(episode.id_, episode.custom_data.get(_PAIR, {}), dict(totals), end)
+            collect_match(episode, prev_episode_chunks, end, router.team_for)
         )
 
     def on_train_result(
@@ -123,25 +134,16 @@ class MatchCallbacks(RLlibCallback):
         if self.stats is None:
             self.stats = MatchStatistics(router.options.statistics)
         group = algorithm.env_runner_group
-        rewards: Rewards = {}
-        for batch in group.foreach_env_runner(drain):
-            for match in batch:
-                match.record(self.stats)
-                if manager is None:
-                    continue
-                manager.episode_policy_mapping[match.episode_id] = match.pair
-                manager.episode_agent_mapping[match.episode_id] = {
-                    agent: manager.agent_force_mapping_fn(agent)
-                    for agent, _ in match.rewards
-                }
-                rewards[match.episode_id] = match.rewards
+        matches = [
+            match for batch in group.foreach_env_runner(drain) for match in batch
+        ]
+        self.stats.update(matches)
         result["battle"] = self.stats.summary()
         result["self_play"] = self.stats.snapshot()
         if manager is None:
             return
-        result["self_play_matches"] = len(rewards)
-        if rewards:
-            manager.update_policy_configuration(algorithm, result, rewards)
+        result["self_play_matches"] = len(matches)
+        changed = manager.update_matches(algorithm, result, matches)
         if router.options.wolf.enabled:
             from kodoku.self_play.wolf import lr_scale, update_learners
 
@@ -150,7 +152,7 @@ class MatchCallbacks(RLlibCallback):
                 for mid in algorithm.config.policies
             }
             result["wolf"] = update_learners(algorithm.learner_group, scales)
-        if manager.subpolicy_priority_fn is None or not rewards:
+        if not changed:
             return
         weights = manager.p.copy()
 
