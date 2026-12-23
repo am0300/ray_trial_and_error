@@ -4,7 +4,7 @@ import json
 
 from kodoku.config_loader import load_configs
 from kodoku.env import SimpleBattlefieldEnv
-from kodoku.trainer import KODOKUTrainer
+from kodoku.training.trainer import KODOKUTrainer
 from kodoku.utils import LogCallbacks
 
 

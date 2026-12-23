@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from kodoku import runtime, trainer
+from kodoku.training import runtime, trainer
 
 
 @pytest.mark.parametrize("existing", [True, False])

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from kodoku.policy import FictitiousSelfPlayManager
+from kodoku.self_play.policy import FictitiousSelfPlayManager
 
 
 def matchup(manager, number):
