@@ -1,45 +1,77 @@
-"""Schemas."""
+"""YAML の読み込み時に検証する設定とユニットの固定属性。"""
 
-from typing import Any
+from typing import Any, Self, TypedDict
 
-from pydantic import BaseModel
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    NonNegativeFloat,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 
 
 class Unit(BaseModel):
-    """Unit情報."""
+    """1エピソード中に変わらないユニットの諸元。"""
 
-    name: str  # 名前
-    max_hp: float  # 体力の最大値
-    power: float  # 出力
-    range: float  # 射程
-    speed: float  # 移動速度
-
-
-class Simulation(BaseModel):
-    """シミュレーション設定."""
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
+    name: str
+    max_hp: PositiveFloat
+    power: NonNegativeFloat
+    range: PositiveFloat
+    speed: NonNegativeFloat
 
 
 class Config(BaseModel):
-    """シミュレーション情報."""
+    """戦場の寸法、配置、両チームの諸元。距離は戦場座標系で指定する。"""
 
-    timelimit: int = 500
-    depth: float = 2.0
-    width: float = 1.0
-    atk_spawn_line: float = 1.5
-    def_spawn_line: float = 0.5
-    def_line: float = 0.5
-    atk_num: int = 4
-    def_num: int = 3
-    atk_unit_hp: float = 1.0
-    atk_unit_power: float = 0.1
-    atk_unit_range: float = 0.1
-    atk_unit_speed: float = 0.05
-    def_unit_hp: float = 1.0
-    def_unit_power: float = 0.1
-    def_unit_range: float = 0.13
-    def_unit_speed: float = 0.02
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    timelimit: PositiveInt = 500
+    depth: PositiveFloat = 2.0
+    width: PositiveFloat = 1.0
+    atk_spawn_line: NonNegativeFloat = 1.5
+    def_spawn_line: NonNegativeFloat = 0.5
+    def_line: NonNegativeFloat = 0.5
+    atk_num: PositiveInt = 4
+    def_num: PositiveInt = 3
+    atk_unit_hp: PositiveFloat = 1.0
+    atk_unit_power: NonNegativeFloat = 0.1
+    atk_unit_range: PositiveFloat = 0.1
+    atk_unit_speed: NonNegativeFloat = 0.05
+    def_unit_hp: PositiveFloat = 1.0
+    def_unit_power: NonNegativeFloat = 0.1
+    def_unit_range: PositiveFloat = 0.13
+    def_unit_speed: NonNegativeFloat = 0.02
+    render: bool = False
+    render_delay_ms: PositiveInt = 1
+
+    @model_validator(mode="after")
+    def check_bounds(self) -> Self:
+        """配置線と防衛線が戦場内にあることを検証する。"""
+        if (
+            max(self.atk_spawn_line, self.def_spawn_line) > self.depth
+            or self.def_line >= self.depth
+        ):
+            raise ValueError("配置線は depth 以下、防衛線は depth 未満にしてください")
+        return self
 
     @classmethod
-    def from_dict(cls, config: dict[str, Any]) -> "Config":
-        """辞書からインスタンスを生成する."""
+    def from_dict(cls, config: dict[str, Any]) -> Self:
+        """RLlib の EnvContext も通常の辞書と同じ条件で検証する。"""
         return cls.model_validate(config)
+
+
+class TrainingConfig(TypedDict):
+    """必須セクションを定義する。各セクション内の引数はRLlibが検証する。"""
+
+    framework: str
+    algorithm: str
+    env_runners: dict[str, Any]
+    evaluation: dict[str, Any]
+    environment: dict[str, Any]
+    debugging: dict[str, Any]
+    training: dict[str, Any]
+    rl_module: dict[str, Any]
+    multi_agent: dict[str, Any]
+    learners: dict[str, Any]

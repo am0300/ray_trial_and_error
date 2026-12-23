@@ -1,10 +1,10 @@
 """強化学習で使用するシミュレータの定義."""
 
-from typing import Any
-
 import numpy as np
+
 from kodoku.schemas import Config, Unit
 from simulator.objects import SimpleBattlefieldUnit
+from simulator.physics import Team, distances, influence
 
 
 class SimpleBattlefieldSimulator:
@@ -62,105 +62,36 @@ class SimpleBattlefieldSimulator:
 
         self.elapsed = 0
 
-    def step(self) -> dict[str, Any]:
-        """シミュレーションを1step進める."""
+        self._attackers = Team(self.atk_units, self.depth, self.width)
+        self._defenders = Team(self.def_units, self.depth, self.width)
+
+    def step(self) -> dict[str, float]:
+        """両チームが同じ時点の状態を使って行動し、判定イベントを返す。"""
         self.elapsed += 1
+        attackers, defenders = self._attackers, self._defenders
+        distance = distances(attackers.positions(), defenders.positions())
+        # 片方の被弾によって同一ステップの反撃が弱まらないよう、両方を先に計算する。
+        attack = influence(distance, attackers.ranges, attackers.health())
+        defense = influence(distance.T, defenders.ranges, defenders.health())
+        killed_attackers = attackers.advance(defense, defenders.power)
+        killed_defenders = defenders.advance(attack, attackers.power)
+        return self._events(killed_attackers, killed_defenders)
 
-        # calc zoc
-        atk_pos = np.array([unit.pos for unit in self.atk_units])
-        def_pos = np.array([unit.pos for unit in self.def_units])
-        atk_power = np.array([unit.power for unit in self.atk_units])
-        def_power = np.array([unit.power for unit in self.def_units])
-        atk_range = np.array([unit.range for unit in self.atk_units])
-        def_range = np.array([unit.range for unit in self.def_units])
-        atk_integrity = np.maximum(
-            np.array([unit.hp / unit.max_hp for unit in self.atk_units]),
-            0,
-        )
-        def_integrity = np.maximum(
-            np.array([unit.hp / unit.max_hp for unit in self.def_units]),
-            0,
-        )
-
-        dist = np.linalg.norm(
-            atk_pos[np.newaxis, :, :] - def_pos[:, np.newaxis, :],
-            axis=2,
-        )
-        zoc_atk = np.sqrt(np.maximum(1 - 3 * dist / (4 * atk_range), 0)) * atk_integrity
-        zoc_def = (
-            np.sqrt(np.maximum(1 - 3 * dist.T / (4 * def_range), 0)) * def_integrity
-        )
-
-        # calc damage
-        damage_atk = np.sum(zoc_atk * atk_power, axis=1)
-        damage_def = np.sum(zoc_def * def_power, axis=1)
-        atk_killed = 0
-        def_killed = 0
-        for ui, unit in enumerate(self.atk_units):
-            hp_old = unit.hp
-            unit.do_damage(damage_def[ui])
-            if hp_old > 0 and unit.hp <= 0:
-                atk_killed += 1
-
-        for ui, unit in enumerate(self.def_units):
-            hp_old = unit.hp
-            unit.do_damage(damage_atk[ui])
-            if hp_old > 0 and unit.hp <= 0:
-                def_killed += 1
-
-        # move units
-        for ui, unit in enumerate(self.atk_units):
-            unit.step(
-                np.sum(zoc_def[ui]),
-                np.float32([0, 0]),
-                np.float32([self.depth, self.width]),
-            )
-        for ui, unit in enumerate(self.def_units):
-            unit.step(
-                np.sum(zoc_atk[ui]),
-                np.float32([0, 0]),
-                np.float32([self.depth, self.width]),
-            )
-
-        # event
-        events = {}
-        events["ATK_KILLED"] = atk_killed
-        events["DEF_KILLED"] = def_killed
-
-        atk_integrity = np.maximum(
-            np.array([unit.hp / unit.max_hp for unit in self.atk_units]),
-            0,
-        )
-        def_integrity = np.maximum(
-            np.array([unit.hp / unit.max_hp for unit in self.def_units]),
-            0,
-        )
-
-        if np.sum(atk_integrity > 0) <= len(self.atk_units) / 2:
+    def _events(self, killed_attackers: int, killed_defenders: int) -> dict[str, float]:
+        alive = [u for u in self.atk_units if u.hp > 0]
+        events: dict[str, float] = {
+            "ATK_KILLED": killed_attackers,
+            "DEF_KILLED": killed_defenders,
+            "TIME_ELAPSE": 1 / self.timelimit,
+            # 現行の接近報酬は移動後同士の差で常に0。符号と仕様の変更は別途扱う。
+            "ATK_APPROACH": 0.0,
+        }
+        if len(alive) <= len(self.atk_units) / 2:
             events["ATK_EXTINCT"] = 1
-        if np.sum(def_integrity > 0) <= len(self.def_units) / 2:
+        if sum(u.hp > 0 for u in self.def_units) <= len(self.def_units) / 2:
             events["DEF_EXTINCT"] = 1
-
         if self.elapsed >= self.timelimit:
             events["TIMELIMIT"] = 1
-        events["TIME_ELAPSE"] = 1 / self.timelimit
-
-        atk_pos = np.array([unit.pos for unit in self.atk_units])
-        atk_integrity = np.maximum(
-            np.array([unit.hp / unit.max_hp for unit in self.atk_units]),
-            0,
-        )
-
-        atk_mean_pos_old = np.mean(atk_pos[:, 0])
-        atk_pos = np.array([unit.pos for unit in self.atk_units])
-        events["ATK_APPROACH"] = (np.mean(atk_pos[:, 0]) - atk_mean_pos_old) / (
-            self.depth - self.def_line
-        )
-
-        if (
-            np.sum((atk_pos[:, 0] <= self.def_line) & (atk_integrity > 0))
-            >= len(self.atk_units) / 2
-        ):
+        if sum(u.pos[0] <= self.def_line for u in alive) >= len(self.atk_units) / 2:
             events["ATK_BREACH"] = 1
-
         return events

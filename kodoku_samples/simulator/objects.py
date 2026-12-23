@@ -1,84 +1,56 @@
-"""シミュレーション上に配置するオブジェクト情報."""
+"""ユニットの固定属性と戦闘中に変化する状態。"""
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
 from kodoku.schemas import Unit
 
 
 class SimpleBattlefieldUnit:
-    """Unit単体の物理・HP管理."""
+    """1体の位置、行動、残存HPを保持する。"""
 
-    def __init__(
-        self,
-        unit: Unit,
-        pos: list[float],
-        accel: list[float],
-    ) -> None:
-        """Unitの初期化処理."""
+    __slots__ = ("unit", "pos", "accel", "hp")
+
+    def __init__(self, unit: Unit, pos: ArrayLike, accel: ArrayLike) -> None:
+        """座標は物理計算の精度を維持し、行動はRLlibのfloat32に合わせる。"""
         self.unit = unit
-        self._hp = unit.max_hp
-        self._pos = pos
-        self._accel = accel
+        self.hp = unit.max_hp
+        self.pos = np.asarray(pos, dtype=np.float64)
+        self.accel = np.asarray(accel, dtype=np.float32)
 
-    def step(self, zoc: float, pos_min: np.ndarray, pos_max: np.ndarray) -> None:
-        """Unitの行動を1step進める."""
-        if self.hp <= 0:
-            return
-
-        self.pos += self.speed * self.accel * (1 - zoc)
-        self.pos = np.clip(self.pos, a_min=pos_min, a_max=pos_max)
+    def step(
+        self, zoc: float, pos_min: NDArray[np.float32], pos_max: NDArray[np.float32]
+    ) -> None:
+        """敵の影響度で移動量を調整し、戦場の境界内に収める。"""
+        if self.hp > 0:
+            self.pos += self.speed * self.accel * (1 - zoc)
+            np.clip(self.pos, pos_min, pos_max, out=self.pos)
 
     def do_damage(self, damage: float) -> None:
-        """Unitが受けたダメージ処理."""
-        self.hp = max(0, self.hp - damage)
+        """ダメージを反映する。撃破後のHPは0に保つ。"""
+        self.hp = max(0.0, self.hp - damage)
 
     @property
     def name(self) -> str:
-        """名前."""
+        """エージェントID。"""
         return self.unit.name
 
     @property
     def max_hp(self) -> float:
-        """体力の最大値."""
+        """初期HP。"""
         return self.unit.max_hp
 
     @property
     def power(self) -> float:
-        """出力."""
+        """攻撃力。"""
         return self.unit.power
 
     @property
     def range(self) -> float:
-        """射程."""
+        """射程。"""
         return self.unit.range
 
     @property
     def speed(self) -> float:
-        """移動速度."""
+        """移動速度。"""
         return self.unit.speed
-
-    @property
-    def pos(self) -> list[float]:
-        """現在の座標."""
-        return self._pos
-
-    @pos.setter
-    def pos(self, value: list[float]) -> None:
-        self._pos = value
-
-    @property
-    def hp(self) -> float:
-        """現在の体力."""
-        return self._hp
-
-    @hp.setter
-    def hp(self, value: float) -> None:
-        self._hp = value
-
-    @property
-    def accel(self) -> list[float]:
-        """加速強度."""
-        return self._accel
-
-    @accel.setter
-    def accel(self, value: list[float]) -> None:
-        self._accel = value
