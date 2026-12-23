@@ -1,55 +1,62 @@
-"""両陣営の距離と戦闘による影響の計算。"""
+"""陣営単位の状態更新。両軍の攻撃を同時に解決する。"""
 
 import numpy as np
-from numpy.typing import NDArray
 
-from simulator.objects import SimpleBattlefieldUnit
+from kodoku.schemas import Unit
+from simulator.objects import Matrix, SimpleBattlefieldUnit, State
 
-type Matrix = NDArray[np.float64]
-
-
-def distances(attackers: Matrix, defenders: Matrix) -> Matrix:
-    """座標 (N, 2) と (M, 2) から、防御側を行とする距離行列 (M, N) を返す。"""
-    return np.linalg.norm(attackers[None, :, :] - defenders[:, None, :], axis=2)
-
-
-def influence(distance: Matrix, ranges: Matrix, health: Matrix) -> Matrix:
-    """各列の攻撃元の射程と残存HP比から、行ごとの影響度を計算する。"""
-    return np.sqrt(np.maximum(1 - 3 * distance / (4 * ranges), 0)) * health
+type Effects = tuple[Matrix, Matrix]
 
 
 class Team:
-    """各ステップで変化しない戦力と移動範囲を保持する。"""
+    """同じ諸元のユニットを一括で更新する。"""
 
     def __init__(
-        self, units: list[SimpleBattlefieldUnit], depth: float, width: float
+        self, stats: Unit, positions: Matrix, depth: float, width: float
     ) -> None:
-        """固定属性を戦闘開始時に一度だけ配列化する。"""
-        self.units = units
-        self.power = np.array([u.power for u in units])
-        self.ranges = np.array([u.range for u in units])
-        self.lower = np.zeros(2, dtype=np.float32)
+        """名前の接頭辞と行番号からユニットIDを決める。"""
+        self.stats = stats
+        self.state = State.create(positions, stats.max_hp)
         self.upper = np.array([depth, width], dtype=np.float32)
+        self.units = [
+            SimpleBattlefieldUnit(
+                stats.model_copy(update={"name": f"{stats.name}{i}"}),
+                pos,
+                (0, 0),
+                state=self.state,
+                index=i,
+            )
+            for i, pos in enumerate(positions)
+        ]
 
-    def positions(self) -> Matrix:
-        """全ユニットの座標を初期配置順で返す。"""
-        return np.array([u.pos for u in self.units])
+    def advance(self, damage: Matrix, pressure: Matrix) -> int:
+        """被弾後の生存者だけ移動し、新たな撃破数を返す。"""
+        s = self.state
+        before = np.count_nonzero(s.hp)
+        np.maximum(s.hp - damage, 0, out=s.hp)
+        live = s.hp > 0
+        displacement = (self.stats.speed * s.accel) * (1 - pressure[:, None])
+        np.add(s.pos, displacement, where=live[:, None], out=s.pos)
+        np.clip(s.pos, 0, self.upper, out=s.pos)
+        return int(before - np.count_nonzero(live))
 
-    def health(self) -> Matrix:
-        """各ユニットの残存HP比を返す。"""
-        return np.array([u.hp / u.max_hp for u in self.units])
 
-    def advance(self, incoming: Matrix, enemy_power: Matrix) -> int:
-        """被弾を先に処理して生存者だけを移動し、新たな撃破数を返す。"""
-        damage = np.sum(incoming * enemy_power, axis=1)
-        pressure = np.sum(incoming, axis=1)
-        killed = 0
-        for unit, hit, zoc in zip(self.units, damage, pressure, strict=True):
-            if unit.hp <= 0:
-                continue
-            unit.do_damage(hit)
-            if unit.hp <= 0:
-                killed += 1
-            else:
-                unit.step(zoc, self.lower, self.upper)
-        return killed
+def effects(distance: Matrix, source: Team) -> Effects:
+    """行ごとに合計ダメージと移動への影響を求める。"""
+    stats = source.stats
+    strength = np.sqrt(np.maximum(1 - 3 * distance / (4 * stats.range), 0)) * (
+        source.state.hp / stats.max_hp
+    )
+    return (strength * stats.power).sum(axis=1), strength.sum(axis=1)
+
+
+def combat(attackers: Team, defenders: Team) -> tuple[Effects, Effects]:
+    """防御側を行、攻撃側を列として両軍の被害を計算する。"""
+    a, d = attackers.state.pos, defenders.state.pos
+    dx = a[None, :, 0] - d[:, None, 0]
+    dy = a[None, :, 1] - d[:, None, 1]
+    np.square(dx, out=dx)
+    np.square(dy, out=dy)
+    dx += dy
+    distance = np.sqrt(dx, out=dx)
+    return effects(distance.T, defenders), effects(distance, attackers)

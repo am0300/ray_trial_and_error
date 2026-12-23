@@ -10,7 +10,7 @@ from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
 from ray.rllib.utils.typing import MultiAgentDict
 
 from kodoku.env_wrapper import MultiEnvWrapper
-from kodoku.observation import ObservationBuilder, Observations
+from kodoku.observation import Observations, build_observations
 from kodoku.reward import attack_reward
 from kodoku.schemas import Config
 from simulator.engine import SimpleBattlefieldSimulator
@@ -34,9 +34,6 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
         self.render_enabled = self.config.render and bool(os.getenv("DISPLAY"))
         self.sim: SimpleBattlefieldSimulator
         self._window_open = False
-        self._observations = ObservationBuilder(
-            self.config.atk_num, self.config.def_num
-        )
         self.events: dict[str, float] = {}
         self.possible_agents = [
             f"{team}{i}"
@@ -46,6 +43,7 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
             )
             for i in range(count)
         ]
+        self._indices = {name: i for i, name in enumerate(self.possible_agents)}
         self.agents = self.possible_agents.copy()
         spaces_by_team = self.get_spaces()
         self.observation_spaces = {a: spaces_by_team[a[:3]][0] for a in self.agents}
@@ -80,19 +78,20 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
 
     def step(self, action_dict: MultiAgentDict) -> StepResult:
         """今回の行動対象にだけ報酬と終了フラグを返す。"""
-        units = self.sim.atk_units + self.sim.def_units
-        active = set(self.agents)
-        for unit in units:
-            if unit.name in active:
-                unit.accel = action_dict[unit.name]
+        for team in (self.sim.attackers, self.sim.defenders):
+            state = team.state
+            for index, unit in enumerate(team.units):
+                if state.hp[index] > 0:
+                    state.accel[index] = action_dict[unit.name]
 
         events = self.events = self.sim.step()
         done = bool(events.get("ATK_BREACH") or events.get("ATK_EXTINCT"))
         timeout = not done and bool(events.get("TIMELIMIT"))
         reward = attack_reward(events)
         rewards = {a: reward if a.startswith("atk") else -reward for a in self.agents}
+        hp = np.concatenate((self.sim.attackers.state.hp, self.sim.defenders.state.hp))
         terminated = {
-            u.name: bool(done or u.hp <= 0) for u in units if u.name in active
+            name: bool(done or hp[self._indices[name]] <= 0) for name in self.agents
         }
         truncated = {a: timeout and not terminated[a] for a in self.agents}
         terminated["__all__"] = done
@@ -112,7 +111,7 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
 
     def get_obs(self) -> Observations:
         """現在の行動対象の観測を返す。"""
-        return self._observations.build(self.sim, self.agents)
+        return build_observations(self.sim, self.agents)
 
     def render(self, mode: str = "human") -> None:
         """表示が要求された場合のみOpenCVを初期化する。"""

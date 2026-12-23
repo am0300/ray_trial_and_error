@@ -1,33 +1,97 @@
-"""ユニットの固定属性と戦闘中に変化する状態。"""
+"""陣営単位で保持する連続配列と、描画やテストで使う個別の参照。"""
+
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from kodoku.schemas import Unit
 
+type Matrix = NDArray[np.float64]
+
+
+@dataclass(slots=True)
+class State:
+    """位置、HP、行動の行番号はエピソード中に変化しない。"""
+
+    pos: Matrix
+    hp: Matrix
+    accel: NDArray[np.float32]
+
+    @classmethod
+    def create(cls, positions: Matrix, max_hp: float) -> "State":
+        """指定された配置で全員を全快、静止状態にする。"""
+        return cls(
+            positions,
+            np.full(len(positions), max_hp, dtype=np.float64),
+            np.zeros(positions.shape, dtype=np.float32),
+        )
+
 
 class SimpleBattlefieldUnit:
-    """1体の位置、行動、残存HPを保持する。"""
+    """配列と二重に状態を持たず、ユニット単位の読み書きを提供する。"""
 
-    __slots__ = ("unit", "pos", "accel", "hp")
+    __slots__ = ("unit", "_state", "_index")
 
-    def __init__(self, unit: Unit, pos: ArrayLike, accel: ArrayLike) -> None:
-        """座標は物理計算の精度を維持し、行動はRLlibのfloat32に合わせる。"""
+    def __init__(
+        self,
+        unit: Unit,
+        pos: ArrayLike,
+        accel: ArrayLike,
+        *,
+        state: State | None = None,
+        index: int = 0,
+    ) -> None:
+        """単独で生成した場合も1体分の配列を使う。"""
         self.unit = unit
-        self.hp = unit.max_hp
-        self.pos = np.asarray(pos, dtype=np.float64)
-        self.accel = np.asarray(accel, dtype=np.float32)
+        self._state = (
+            state
+            if state is not None
+            else State.create(np.array([pos], dtype=np.float64), unit.max_hp)
+        )
+        self._index = index
+        self.accel = accel
+
+    @property
+    def pos(self) -> Matrix:
+        """戦場内の座標。"""
+        return self._state.pos[self._index]
+
+    @pos.setter
+    def pos(self, value: ArrayLike) -> None:
+        self._state.pos[self._index] = value
+
+    @property
+    def hp(self) -> float:
+        """残存HP。"""
+        return float(self._state.hp[self._index])
+
+    @hp.setter
+    def hp(self, value: float) -> None:
+        self._state.hp[self._index] = value
+
+    @property
+    def accel(self) -> NDArray[np.float32]:
+        """移動指令。"""
+        return self._state.accel[self._index]
+
+    @accel.setter
+    def accel(self, value: ArrayLike) -> None:
+        self._state.accel[self._index] = value
 
     def step(
         self, zoc: float, pos_min: NDArray[np.float32], pos_max: NDArray[np.float32]
     ) -> None:
-        """敵の影響度で移動量を調整し、戦場の境界内に収める。"""
+        """単体操作用。戦場全体の更新はTeam.advanceが一括処理する。"""
         if self.hp > 0:
-            self.pos += self.speed * self.accel * (1 - zoc)
-            np.clip(self.pos, pos_min, pos_max, out=self.pos)
+            self.pos = np.clip(
+                self.pos + self.speed * self.accel * (1 - np.float64(zoc)),
+                pos_min,
+                pos_max,
+            )
 
     def do_damage(self, damage: float) -> None:
-        """ダメージを反映する。撃破後のHPは0に保つ。"""
+        """HPが負にならないようにダメージを適用する。"""
         self.hp = max(0.0, self.hp - damage)
 
     @property
