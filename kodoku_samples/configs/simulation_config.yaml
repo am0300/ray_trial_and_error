@@ -18,3 +18,8 @@ def_unit_range: 0.2
 def_unit_speed: 0.02
 
 timelimit: 500
+
+# 攻撃側の防衛線への接近を評価する。0で以前の報酬に戻す。
+approach_reward_scale: 1.0
+# 大規模な戦場向けに numba も選択可能。初回はJITコンパイルが発生する。
+physics_backend: numpy

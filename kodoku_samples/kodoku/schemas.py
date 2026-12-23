@@ -1,6 +1,6 @@
 """YAML の読み込み時に検証する設定とユニットの固定属性。"""
 
-from typing import Any, Self, TypedDict
+from typing import Any, Literal, Self, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -45,6 +45,8 @@ class Config(BaseModel):
     def_unit_speed: NonNegativeFloat = 0.02
     render: bool = False
     render_delay_ms: PositiveInt = 1
+    approach_reward_scale: NonNegativeFloat = 1.0
+    physics_backend: Literal["numpy", "numba"] = "numpy"
 
     @model_validator(mode="after")
     def check_bounds(self) -> Self:

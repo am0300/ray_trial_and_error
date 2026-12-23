@@ -1,5 +1,6 @@
 """固定した行動で描画なしの環境を測定する。時間とメモリの計測は分離する。"""
 
+import argparse
 import gc
 import statistics
 import timeit
@@ -17,12 +18,24 @@ def microseconds(task: Callable[[], object], count: int) -> float:
     return statistics.median(timeit.repeat(task, number=count, repeat=3)) * 1e6 / count
 
 
-def benchmark(attackers: int, defenders: int, count: int) -> None:
+def benchmark(
+    attackers: int, defenders: int, count: int, backend: str = "numpy"
+) -> None:
     """reset と描画を除き、step（観測込み）と観測単体のコストを表示する。"""
     _, config = load_configs()
-    config.update(atk_num=attackers, def_num=defenders, timelimit=count * 4 + 200)
+    config.update(
+        render=False,
+        physics_backend=backend,
+        atk_num=attackers,
+        def_num=defenders,
+        timelimit=count * 4 + 200,
+    )
+    gc.collect()
+    tracemalloc.start()
     env = SimpleBattlefieldEnv(config)
     env.reset(seed=12345)
+    fixed, _ = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
     actions = {agent: np.zeros(2, dtype=np.float32) for agent in env.agents}
 
     def advance() -> None:
@@ -42,11 +55,14 @@ def benchmark(attackers: int, defenders: int, count: int) -> None:
     tracemalloc.stop()
     env.close()
     print(
-        f"{attackers}+{defenders}: step={step:.1f} us obs={obs:.1f} us peak={peak / 1024:.1f} KiB",
+        f"{backend} {attackers}+{defenders}: init={fixed / 1024:.1f} KiB step={step:.1f} us obs={obs:.1f} us peak={peak / 1024:.1f} KiB",
         flush=True,
     )
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=["numpy", "numba"], default="numpy")
+    options = parser.parse_args()
     for case in [(4, 3, 10000), (20, 20, 1000), (100, 100, 100)]:
-        benchmark(*case)
+        benchmark(*case, backend=options.backend)
