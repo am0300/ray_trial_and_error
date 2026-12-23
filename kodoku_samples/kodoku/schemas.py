@@ -5,6 +5,7 @@ from typing import Any, Literal, Self, TypedDict
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
@@ -78,3 +79,67 @@ class TrainingConfig(TypedDict):
     rl_module: dict[str, Any]
     multi_agent: dict[str, Any]
     learners: dict[str, Any]
+
+
+class _Settings(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", allow_inf_nan=False, frozen=True, strict=True
+    )
+
+
+class SelectionConfig(_Settings):
+    """戦略の抽選方式。"""
+
+    strategy: Literal["uniform"] = "uniform"
+
+
+class StatisticsConfig(_Settings):
+    """勝敗集計の直近試合数と引き分けの重み。"""
+
+    window_size: PositiveInt = 100
+    draw_score: float = Field(default=0.5, ge=0, le=1)
+
+
+class WolfConfig(_Settings):
+    """勝敗スコアに応じた学習率の倍率。"""
+
+    enabled: bool = False
+    metric: Literal["score_rate", "win_rate"] = "score_rate"
+    min_episodes: PositiveInt = 20
+    winning_threshold: float = Field(default=0.55, ge=0, le=1)
+    losing_threshold: float = Field(default=0.45, ge=0, le=1)
+    winning_lr_scale: PositiveFloat = 0.25
+    neutral_lr_scale: PositiveFloat = 1.0
+    losing_lr_scale: PositiveFloat = 1.0
+
+    @model_validator(mode="after")
+    def check_thresholds(self) -> Self:
+        """勝勢と劣勢の判定が重ならないことを確認する。"""
+        if self.losing_threshold >= self.winning_threshold:
+            raise ValueError("losing_threshold は winning_threshold 未満にしてください")
+        return self
+
+
+class SelfPlayConfig(_Settings):
+    """通常学習でも勝敗統計を取得する。"""
+
+    mode: Literal["disabled", "self_play", "fictitious_self_play"] = "disabled"
+    num_subpolicies: PositiveInt = 1
+    history_limit: PositiveInt = 1000
+    selection: SelectionConfig = SelectionConfig()
+    statistics: StatisticsConfig = StatisticsConfig()
+    wolf: WolfConfig = WolfConfig()
+
+    @model_validator(mode="after")
+    def check_options(self) -> Self:
+        """矛盾したモードや履歴設定をRay起動前に拒否する。"""
+        if self.mode != "fictitious_self_play" and self.num_subpolicies != 1:
+            raise ValueError("複数戦略には fictitious_self_play が必要です")
+        if self.statistics.window_size > self.history_limit:
+            raise ValueError("window_size は history_limit 以下にしてください")
+        if self.wolf.enabled:
+            if self.mode == "disabled":
+                raise ValueError("WoLFには自己対戦が必要です")
+            if self.wolf.min_episodes > self.statistics.window_size:
+                raise ValueError("min_episodes は window_size 以下にしてください")
+        return self

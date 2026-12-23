@@ -13,7 +13,7 @@ from ray.rllib.utils.metrics import (
 from ray.tune.result_grid import ResultGrid
 
 from kodoku.env_wrapper import MultiEnvWrapper
-from kodoku.schemas import TrainingConfig
+from kodoku.schemas import SelfPlayConfig, TrainingConfig
 from kodoku.self_play.policy import PolicyMappingManager
 from kodoku.training.algorithm import get_algorithm_config
 from kodoku.training.runtime import ray_session
@@ -27,10 +27,16 @@ def tune_function(
     env_config: dict[str, Any],
     policy_mapping_manager: PolicyMappingManager | None = None,
     ray_config: dict[str, Any] | None = None,
+    self_play_config: SelfPlayConfig | None = None,
 ) -> ResultGrid:
     """通常学習と同じ設定で試行し、失敗した場合は元の例外を連鎖させる。"""
     config = get_algorithm_config(
-        train_config, env_class, env_config, callbacks, policy_mapping_manager
+        train_config,
+        env_class,
+        env_config,
+        callbacks,
+        policy_mapping_manager,
+        self_play_config,
     )
     reporter = tune.CLIReporter(
         metric_columns={

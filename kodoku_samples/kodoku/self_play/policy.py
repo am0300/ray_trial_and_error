@@ -236,9 +236,13 @@ class SelfPlayManager(FictitiousSelfPlayManager):
         self,
         agent_force_mapping_fn: Callable[[str], str],
         wolf_fn: Callable[[float], float] | None = None,
+        *,
+        history_limit: int = 1000,
     ) -> None:
         """各陣営に固定の戦略を割り当てる。"""
-        super().__init__(agent_force_mapping_fn, 1, wolf_fn=wolf_fn)
+        super().__init__(
+            agent_force_mapping_fn, 1, wolf_fn=wolf_fn, history_limit=history_limit
+        )
 
     def subpolicy_name(self, policy_id: str, index: int) -> str:
         """単一戦略なので番号を付けない。"""

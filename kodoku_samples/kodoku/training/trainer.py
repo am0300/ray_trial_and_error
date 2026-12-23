@@ -17,7 +17,7 @@ from ray.rllib.utils.metrics import (
 from torch.utils.tensorboard import SummaryWriter
 
 from kodoku.env_wrapper import MultiEnvWrapper
-from kodoku.schemas import TrainingConfig
+from kodoku.schemas import SelfPlayConfig, TrainingConfig
 from kodoku.self_play.policy import PolicyMappingManager
 from kodoku.training.algorithm import get_algorithm_config
 from kodoku.training.runtime import ray_session
@@ -37,10 +37,16 @@ class KODOKUTrainer:
         env_config: dict[str, Any],
         policy_mapping_manager: PolicyMappingManager | None = None,
         ray_config: dict[str, Any] | None = None,
+        self_play_config: SelfPlayConfig | None = None,
     ) -> None:
         """設定を構築し、途中で失敗した場合も取得済みの資源を解放する。"""
         config = get_algorithm_config(
-            train_config, env_class, env_config, callbacks, policy_mapping_manager
+            train_config,
+            env_class,
+            env_config,
+            callbacks,
+            policy_mapping_manager,
+            self_play_config,
         )
         self.log_dir = Path(log_dir)
         self._log: Result = {}
