@@ -2,7 +2,7 @@
 
 from kodoku.config_loader import load_configs
 from kodoku.env import SimpleBattlefieldEnv
-from kodoku.tune_function import tune_function
+from kodoku.training.tune_function import tune_function
 from kodoku.utils import LogCallbacks
 
 

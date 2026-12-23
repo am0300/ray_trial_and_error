@@ -6,9 +6,9 @@ import numpy as np
 import torch
 from ray.rllib.env.multi_agent_env_runner import MultiAgentEnvRunner
 
-from kodoku.algorithm import get_algorithm_config
 from kodoku.config_loader import load_configs
 from kodoku.env import SimpleBattlefieldEnv
+from kodoku.training.algorithm import get_algorithm_config
 from kodoku.utils import LogCallbacks
 
 
