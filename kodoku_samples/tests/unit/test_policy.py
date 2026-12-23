@@ -37,3 +37,26 @@ def test_invalid_priority_preserves_distribution(weight):
     with pytest.raises(ValueError):
         manager.update_policy_configuration(None, {}, matchup(manager, 0))
     np.testing.assert_array_equal(manager.p, [[1]])
+
+
+def test_seeded_uniform_sequence():
+    """戦略番号だけでなく次の乱数まで以前の一様抽選と比較する。"""
+    state = np.random.get_state()
+    try:
+        for count in (1, 3, 10, 30):
+            manager = FictitiousSelfPlayManager(str, count)
+            weights = np.ones(count**2, dtype=np.float32)
+            weights /= weights.sum()
+            np.random.seed(12345)
+            expected = [
+                divmod(int(np.random.choice(count**2, p=weights)), count)
+                for _ in range(100)
+            ]
+            following = np.random.random()
+            np.random.seed(12345)
+            assert [
+                tuple(manager.policy_selection().values()) for _ in expected
+            ] == expected
+            assert np.random.random() == following
+    finally:
+        np.random.set_state(state)
