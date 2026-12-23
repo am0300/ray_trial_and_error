@@ -8,14 +8,16 @@ from kodoku.trainer import KODOKUTrainer
 from kodoku.utils import LogCallbacks
 
 
-def callback(trainer: KODOKUTrainer, epoch: int, result: dict):
+def callback(trainer: KODOKUTrainer, epoch: int, result: dict) -> None:
+    """最後の反復を標準JSONで記録する。"""
     path = trainer.log_dir / "latest_log.json"
     path.write_text(
         json.dumps(trainer.log(), indent=2, allow_nan=False), encoding="utf-8"
     )
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """YAMLの設定を読み込んで学習を開始する。"""
     train_config, simulation_config = load_configs()
     trainer = KODOKUTrainer(
         log_dir="./log_dir",
@@ -30,3 +32,7 @@ if __name__ == "__main__":
         trainer.evaluate()
     finally:
         trainer.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,41 +1,57 @@
-"""RLlib configuration shared by direct training and Tune."""
+"""通常学習とTuneに共通するRLlib設定。"""
 
 from copy import deepcopy
+from typing import Any
 
 from ray.rllib.algorithms.algorithm_config import AlgorithmConfig
 from ray.rllib.algorithms.ppo import PPOConfig
+from ray.rllib.callbacks.callbacks import RLlibCallback
 from ray.rllib.core.rl_module.multi_rl_module import MultiRLModuleSpec
 from ray.rllib.core.rl_module.rl_module import RLModuleSpec
+from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
+
+from kodoku.env_wrapper import MultiEnvWrapper
+from kodoku.policy import PolicyMappingManager
+from kodoku.schemas import TrainingConfig
 
 
 def get_algorithm_config(
-    train_config, env_class, env_config, callbacks, policy_mapping_manager=None
+    train_config: TrainingConfig,
+    env_class: type[MultiEnvWrapper],
+    env_config: dict[str, Any],
+    callbacks: type[RLlibCallback],
+    policy_mapping_manager: PolicyMappingManager | None = None,
 ) -> AlgorithmConfig:
+    """呼び出し元の設定を変更せずに、両チーム用のRLModuleを構成する。"""
     settings = deepcopy(train_config)
     environment = settings["environment"]
     simulation = {**env_config, **environment.pop("env_config", {})}
-    sample = env_class(simulation)
+    sample_env = env_class(simulation)
     try:
-        mapping = sample.get_policy_mapping_fn()
-        spaces = sample.get_spaces()
+        mapping = sample_env.get_policy_mapping_fn()
+        spaces = sample_env.get_spaces()
     finally:
-        sample.close()
+        sample_env.close()
 
-    def module_for(agent_id, episode, **kwargs):
-        team = mapping(agent_id, episode, **kwargs)
+    def module_for(
+        agent_id: str, episode: MultiAgentEpisode | None, **kwargs: Any
+    ) -> str:
+        team = mapping(agent_id, episode)
         if policy_mapping_manager is None:
             return team
         return policy_mapping_manager.get_policy_mapping(agent_id, team, episode)
 
     specs = {}
-    for team, (obs, act) in spaces.items():
+    for team, (observation_space, action_space) in spaces.items():
         ids = (
             policy_mapping_manager.get_policy_mapping_list(team)
             if policy_mapping_manager
             else [team]
         )
         for module_id in ids:
-            specs[module_id] = RLModuleSpec(observation_space=obs, action_space=act)
+            specs[module_id] = RLModuleSpec(
+                observation_space=observation_space, action_space=action_space
+            )
 
     if settings["algorithm"] == "PPO":
         config = PPOConfig()
