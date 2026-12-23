@@ -17,7 +17,7 @@ class MultiEnvWrapper(MultiAgentEnv, ABC):
 
     @abstractmethod
     def get_spaces(self) -> dict[str, tuple[Box, Box]]:
-        """チームごとの観測空間と行動空間を返す。"""
+        """方策ごとの観測空間と行動空間を返す。"""
 
     @abstractmethod
     def log(self) -> dict:

@@ -18,8 +18,9 @@ def show(sim: SimpleBattlefieldSimulator, delay_ms: int) -> bool:
     cv2.rectangle(
         image, (MARGIN, MARGIN), (width + MARGIN, height + MARGIN), (0, 0, 0), 2
     )
-    line = int(sim.def_line * SCALE) + MARGIN
-    cv2.line(image, (line, MARGIN), (line, height + MARGIN), (255, 0, 0), 2)
+    if sim.uses_defense_line:
+        line = int(sim.def_line * SCALE) + MARGIN
+        cv2.line(image, (line, MARGIN), (line, height + MARGIN), (255, 0, 0), 2)
     for units, channel in ((sim.atk_units, 2), (sim.def_units, 0)):
         for unit in units:
             center = (

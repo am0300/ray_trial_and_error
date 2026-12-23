@@ -53,9 +53,21 @@ class EnvironmentTest(unittest.TestCase):
 
 class TrainingTest(unittest.TestCase):
     def test_ppo_updates_both_modules(self):
+        self.check_update("asymmetric", False)
+
+    def test_symmetric_shared(self):
+        self.check_update("symmetric", True)
+
+    def test_symmetric_separate(self):
+        self.check_update("symmetric", False)
+
+    def test_asymmetric_shared(self):
+        self.check_update("asymmetric", True)
+
+    def check_update(self, mode, shared):
         train, simulation = load_configs()
         train["environment"]["env_config"]["render"] = False
-        simulation["timelimit"] = 8
+        simulation.update(timelimit=8, battle_mode=mode, share_policy=shared)
         config = get_algorithm_config(
             train, SimpleBattlefieldEnv, simulation, LogCallbacks
         )
@@ -67,7 +79,8 @@ class TrainingTest(unittest.TestCase):
         episodes = runner.sample(num_timesteps=32)
         learner = config.build_learner(spaces=runner.get_spaces())
         self.addCleanup(learner.shutdown)
-        modules = ("atk", "def")
+        modules = ("common",) if shared else ("atk", "def")
+        self.assertEqual(set(config.policies), set(modules))
         before = {
             m: [p.detach().clone() for p in learner.module[m].parameters()]
             for m in modules

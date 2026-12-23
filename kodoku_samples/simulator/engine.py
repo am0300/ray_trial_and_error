@@ -17,7 +17,8 @@ class SimpleBattlefieldSimulator:
         self.def_line = config.def_line
         self.timelimit = config.timelimit
         self.elapsed = 0
-        self._scale = config.approach_reward_scale
+        self.uses_defense_line = config.battle_mode == "asymmetric"
+        self._scale = config.approach_reward_scale if self.uses_defense_line else 0.0
         self._combat = combat
         if config.physics_backend == "numba":
             from simulator.jit import combat as jit_combat
@@ -95,6 +96,8 @@ class SimpleBattlefieldSimulator:
             events["DEF_EXTINCT"] = 1
         if self.elapsed >= self.timelimit:
             events["TIMELIMIT"] = 1
-        if np.count_nonzero((a.pos[:, 0] <= self.def_line) & alive) * 2 >= len(a.hp):
+        if self.uses_defense_line and np.count_nonzero(
+            (a.pos[:, 0] <= self.def_line) & alive
+        ) * 2 >= len(a.hp):
             events["ATK_BREACH"] = 1
         return events

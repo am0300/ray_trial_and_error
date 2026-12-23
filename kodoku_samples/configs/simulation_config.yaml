@@ -1,3 +1,8 @@
+# asymmetric: 防衛線の突破戦、symmetric: 両軍共通の撃破戦
+battle_mode: asymmetric
+# true で両軍が common を共有。false では atk と def を個別に学習する。
+share_policy: false
+
 depth: 2.0
 width: 1.0
 atk_spawn_line: 1.5
@@ -19,7 +24,7 @@ def_unit_speed: 0.02
 
 timelimit: 500
 
-# 攻撃側の防衛線への接近を評価する。0で以前の報酬に戻す。
+# 非対称戦で攻撃側の防衛線への接近を評価する。0で以前の報酬に戻す。
 approach_reward_scale: 1.0
 # 大規模な戦場向けに numba も選択可能。初回はJITコンパイルが発生する。
 physics_backend: numpy

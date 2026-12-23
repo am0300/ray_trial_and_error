@@ -11,11 +11,20 @@ from kodoku.training.algorithm import get_algorithm_config
 from kodoku.utils import LogCallbacks
 
 
-def test_match_spans_multiple_rollouts():
+@pytest.mark.parametrize(
+    ("mode", "shared"), [("asymmetric", False), ("symmetric", True)]
+)
+def test_match_spans_multiple_rollouts(mode, shared):
     train, simulation = load_configs()
     train["environment"]["env_config"]["render"] = False
     train["env_runners"]["num_envs_per_env_runner"] = 1
-    simulation.update(timelimit=8, atk_unit_speed=0, def_unit_speed=0)
+    simulation.update(
+        battle_mode=mode,
+        share_policy=shared,
+        timelimit=8,
+        atk_unit_speed=0,
+        def_unit_speed=0,
+    )
     manager = FictitiousSelfPlayManager(
         lambda name: "blufor" if name.startswith("atk") else "redfor", 2
     )
@@ -30,8 +39,10 @@ def test_match_spans_multiple_rollouts():
         (match,) = drain(runner)
         for (name, module), reward in match.rewards.items():
             blue = name.startswith("atk")
-            assert module == f"{name[:3]}_{match.pair['blufor' if blue else 'redfor']}"
-            assert reward == pytest.approx(-0.5 if blue else 0.5)
+            base = "common" if shared else name[:3]
+            assert module == f"{base}_{match.pair['blufor' if blue else 'redfor']}"
+            expected = 0.0 if mode == "symmetric" else (-0.5 if blue else 0.5)
+            assert reward == pytest.approx(expected)
         assert not drain(runner)
     finally:
         runner.stop()

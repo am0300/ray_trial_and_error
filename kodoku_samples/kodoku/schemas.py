@@ -27,6 +27,8 @@ class Config(BaseModel):
     """戦場の寸法、配置、両チームの諸元。距離は戦場座標系で指定する。"""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    battle_mode: Literal["asymmetric", "symmetric"] = "asymmetric"
+    share_policy: bool = False
     timelimit: PositiveInt = 500
     depth: PositiveFloat = 2.0
     width: PositiveFloat = 1.0
@@ -51,9 +53,8 @@ class Config(BaseModel):
     @model_validator(mode="after")
     def check_bounds(self) -> Self:
         """配置線と防衛線が戦場内にあることを検証する。"""
-        if (
-            max(self.atk_spawn_line, self.def_spawn_line) > self.depth
-            or self.def_line >= self.depth
+        if max(self.atk_spawn_line, self.def_spawn_line) > self.depth or (
+            self.battle_mode == "asymmetric" and self.def_line >= self.depth
         ):
             raise ValueError("配置線は depth 以下、防衛線は depth 未満にしてください")
         return self

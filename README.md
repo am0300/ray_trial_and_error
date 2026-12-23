@@ -45,9 +45,36 @@ Ray 2.61.0 の RLModule、Learner、EnvRunner、ConnectorV2 を使います。
 - `train_config.yaml` の `environment.env_config.render` を `false` にすると描画を停止できます。
   DISPLAY が設定されていない環境では自動的に描画を無効にします。
 
-攻撃側のエージェントは `atk`、防御側は `def` のモジュールを共有します。
+既定では攻撃側のエージェントは `atk`、防御側は `def` のモジュールを共有します。
 `training.train_batch_size_per_learner` は Learner ごとのバッチサイズです。
 `rl_module.model_config` でモデルを設定できます。
+
+## 対戦ルールの切り替え
+
+通常学習とTuneの両方で `kodoku_samples/configs/simulation_config.yaml` を使います。
+次の例は、既定の設定から両軍を同じ速度の3対3にして方策を共有する場合の変更箇所です。
+
+```yaml
+battle_mode: symmetric
+share_policy: true
+atk_num: 3
+def_num: 3
+atk_unit_speed: 0.05
+def_unit_speed: 0.05
+```
+
+| battle_mode | 試合終了（時間切れを除く） | 攻撃側の報酬 |
+| --- | --- | --- |
+| `asymmetric`（既定） | 攻撃側の初期人数の半数以上が生存して防衛線を突破、または攻撃側の生存数が初期の半数以下 | 撃破差、突破、攻撃側の損耗による敗北、接近、時間経過 |
+| `symmetric` | どちらかの生存数が初期の半数以下 | 0.1 ×（敵撃破数 − 味方被撃破数）に勝利で+1、敗北で−1。両軍同時に半数以下なら勝敗分は相殺 |
+
+防御側の報酬は攻撃側と逆符号です。対称戦では防衛線の判定・描画と接近報酬を無効にし、時間経過だけでは得点が動きません。
+どちらのルールでも勝敗が決まったステップでは時間切れより勝敗を優先します。
+
+- `battle_mode` を切り替えても、人数・配置・能力値はYAMLの指定を維持します。
+- `share_policy: false`（既定）では `atk` と `def` に分け、`true` では両軍で `common` を学習します。どちらのルールでも選択できます。
+- 共有時も各ユニットが行動します。自己対戦で複数戦略を使う場合は `common_0` などの候補を共有し、戦略は陣営ごとに抽選します。
+- 方策の共有や人数を変えるとモジュール名や観測の次元が変わるため、以前のチェックポイントからの再開には元の設定を使ってください。
 
 ## 実装と設定の注意点
 
