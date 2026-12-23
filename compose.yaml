@@ -11,6 +11,7 @@ services:
       - /tmp/.X11-unix:/tmp/.X11-unix
       - /mnt/wslg:/mnt/wslg
     environment:
+      - PYTHONPATH=/app/kodoku_samples
       - DISPLAY
       - WAYLAND_DISPLAY
       - XDG_RUNTIME_DIR
