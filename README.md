@@ -29,6 +29,7 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
 
 - `kodoku_samples/configs/train_config.yaml` で学習アルゴリズムや学習率を設定します。
 - `kodoku_samples/configs/simulation_config.yaml` でフィールド、ユニット、制限時間を設定します。
+- `kodoku_samples/configs/self_play_config.yaml` で自己対戦、勝敗集計、WoLFを設定します。
 
 設定値の変更は次回の実行から反映されます。YAML の編集だけならイメージの再ビルドは不要です。
 
@@ -122,10 +123,76 @@ docker compose up -d --build rayrl
 sh scripts/test_cluster.sh
 ```
 
-## 自己対戦
+## 自己対戦とWoLF
 
-通常は両陣営がそれぞれ1つのモジュールを使います。自己対戦を有効にするときは
-以下の `manager` を `KODOKUTrainer` または `tune_function` の `policy_mapping_manager` に渡します。
+通常学習とTuneの両方が `configs/self_play_config.yaml` を読みます。既定値は
+`mode: disabled` と `wolf.enabled: false` です。自己対戦を無効にしても試合結果は集計します。
+
+| mode | num_subpolicies | 使用する方策 |
+| --- | --- | --- |
+| disabled | 1 | 通常のマルチエージェント学習 |
+| self_play | 1 | 各陣営の固定戦略 |
+| fictitious_self_play | 1以上 | 両陣営が対戦開始時に戦略を一様抽選。試合中は固定 |
+
+### WoLFを試す
+
+`simulation_config.yaml` の `share_policy: false` を維持し、以下を
+`self_play_config.yaml` に設定します。省略した項目には既定値が入ります。
+
+```yaml
+mode: self_play
+statistics:
+  window_size: 100
+  draw_score: 0.5
+wolf:
+  enabled: true
+  metric: score_rate
+  min_episodes: 20
+  winning_threshold: 0.55
+  losing_threshold: 0.45
+  winning_lr_scale: 0.25
+  neutral_lr_scale: 1.0
+  losing_lr_scale: 1.0
+```
+
+PPO（PyTorch）の学習率に倍率を掛けるWoLF型の制御です。WoLF-PHCの平均戦略との比較は行いません。
+各モジュールが対戦した直近100試合のうち、勝ちを1、負けを0、引き分けを0.5として平均します。
+`metric: win_rate` では勝ち数を全試合数で割ります。履歴上限 `history_limit` は既定で戦略の組ごとに1,000件です。
+
+- 完了した試合が20件未満なら倍率は1。以降は55%以上で勝勢、45%以下で劣勢、それ以外は拮抗です。
+- 基準学習率が0.0004の場合、勝勢では0.0001、拮抗・劣勢では0.0004です。
+  倍率は反復終了時に決め、次の更新に使います。スケジュール変更時も最新の基準値から計算します。
+- 共有方策でWoLFを使う場合は `mode: fictitious_self_play` と `num_subpolicies: 2` 以上を指定します。
+  同一モジュール同士の試合は全体統計にのみ入ります。評価試合は学習統計から除外します。
+- 直近の統計と試合数はプロセス内で保持し、チェックポイントから再起動すると集計を再開します。
+  履歴自体は復元されません。
+
+### 勝敗の記録
+
+非対称戦は突破で攻撃側、攻撃側損耗または時間切れで防御側の勝利です。
+対称戦は相手側の生存数が初期の半数以下になると勝利し、時間切れは引き分けです。
+両陣営が同時に勝利条件を満たすと引き分けです。勝敗条件は時間切れに優先します。
+時間切れはRLlibには引き続き `truncated` として返し、集計のための追加報酬は与えません。
+
+### TensorBoard
+
+コンテナ内で `tensorboard --logdir /app/log_dir` を実行します。Tuneのタグには
+`ray/tune/` が付きます。通常学習では `latest_log.json` にも直近の統計が入ります。
+
+| タグ | 内容 |
+| --- | --- |
+| battle/atk_win_rate、def_win_rate、draw_rate | 直近の陣営別勝率と引き分け率 |
+| battle/matches_total、episode_length_mean | 累計の試合数、直近の平均ステップ数 |
+| battle/breach_rate、timeout_rate、atk_extinct_rate、def_extinct_rate | 終了時の突破、時間切れ、各陣営の損耗条件の成立率 |
+| self_play/モジュールID/win_rate、score_rate、return_mean | 純勝率、引き分け込みスコア、エージェントのリターン合計の試合平均 |
+| self_play/モジュールID/matches、window_matches | 累計の対象試合数、現在の集計件数 |
+| wolf/モジュールID/base_lr、lr_scale、effective_lr | 次の更新の基準学習率、倍率、適用後の学習率 |
+
+未完了の試合は含みません。既定の500ステップ制限では、最初の数反復は試合数が0になることがあります。
+
+### Pythonで抽選方法を変更する場合
+
+YAMLの `mode` は `disabled` にして、以下の `manager` を `KODOKUTrainer` または `tune_function` の `policy_mapping_manager` に渡します。
 
 ```python
 from kodoku.self_play.policy import FictitiousSelfPlayManager

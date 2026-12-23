@@ -41,6 +41,10 @@ def tune_function(
     reporter = tune.CLIReporter(
         metric_columns={
             "training_iteration": "epoch",
+            "battle/matches_total": "matches",
+            "battle/atk_win_rate": "atk_win",
+            "battle/def_win_rate": "def_win",
+            "battle/draw_rate": "draw",
             f"{ENV_RUNNER_RESULTS}/{EPISODE_RETURN_MEAN}": "return",
             **{
                 f"{ENV_RUNNER_RESULTS}/{EPISODE_MODULE_RETURN_MEAN}/{module_id}": module_id
