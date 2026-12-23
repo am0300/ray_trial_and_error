@@ -20,6 +20,7 @@ from kodoku.env_wrapper import MultiEnvWrapper
 from kodoku.schemas import SelfPlayConfig, TrainingConfig
 from kodoku.self_play.policy import PolicyMappingManager
 from kodoku.training.algorithm import get_algorithm_config
+from kodoku.training.metrics import SECTIONS, match_scalars
 from kodoku.training.runtime import ray_session
 
 type Result = dict[str, Any]
@@ -70,6 +71,7 @@ class KODOKUTrainer:
             metrics = result[ENV_RUNNER_RESULTS]
             self._log = {
                 "iteration": result["training_iteration"],
+                **{name: result[name] for name in SECTIONS if name in result},
                 "events": {
                     k: float(v)
                     for k, v in metrics.get("battlefield", {}).items()
@@ -88,6 +90,8 @@ class KODOKUTrainer:
 
     def log_to_tensorboard(self, epoch: int, result: Result) -> None:
         """学習統計とモジュール別リターンを記録する。"""
+        for tag, value in match_scalars(result):
+            self.add_scalar(tag, value, epoch)
         for module_id, values in result.get(LEARNER_RESULTS, {}).items():
             for key, value in values.items():
                 if isinstance(value, Real):

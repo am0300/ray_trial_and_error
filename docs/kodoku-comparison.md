@@ -11,7 +11,7 @@
 | 環境の終了判定 | dones に集約 | 撃破・突破などの終了と時間切れを分離。時間切れ時には最終観測を返す |
 | 接近報酬 | sample/sampleEnv.py の防衛戦で移動後の座標同士を比較し、常に0 | 移動前後の残距離を比較。係数0で元の挙動 |
 | 自己対戦 | SelfPlayManager、FictitiousSelfPlayManager、main_wolf.py | 同名のマネージャーを任意指定。学習側で対戦を集計し、EnvRunnerへ抽選確率を配信 |
-| WoLF | ScheduleScaler と学習率変更の例 | Learnerのoptimizerに倍率を反映。スケジュールとの併用は未検証 |
+| WoLF | ScheduleScaler と学習率変更の例 | 勝率または引き分け込みスコアで倍率を決定。PPOの固定・可変学習率に対応 |
 | 重みと学習再開 | pickleで保存。異名の方策へ読み込む load_alternative_policy あり | RLModule単位とAlgorithm全体を保存・復元。別名への重みの移植と旧pickleの読み込みは未対応 |
 | 設定と実験 | train_config.json、各サンプルのconfig_fn | YAMLを2ファイルに分離。通常学習とTuneで設定を共有 |
 | 数値計算 | ユニット単位で更新 | 陣営ごとの配列を一括更新。距離と攻撃計算はNumPyまたはNumba |
