@@ -56,7 +56,13 @@ Ray 2.61.0 の RLModule、Learner、EnvRunner、ConnectorV2 を使います。
 - 学習設定の最上位とシミュレーション設定で未定義のキーを指定するとエラーになります。
   `environment.env_config` の値はシミュレーション設定より優先されます。
   描画時の待ち時間は `render_delay_ms` で指定できます（既定値は1ミリ秒）。
-- `ATK_APPROACH` は従来の挙動を維持し、0を返します。
+- `kodoku/training/` に学習処理、`kodoku/self_play/` に戦略と同期処理をまとめました。以前のimportも使えます。
+- `simulation_config.yaml` の `approach_reward_scale` は既定で1です。従来の報酬で学習を再開する場合は **0** に設定してください。
+  攻撃側の接近報酬は「移動前後の平均残距離の減少量 ÷ (depth − def_line) × 係数」です。
+  防衛線を越えた分の残距離は0とし、撃破済みのユニットは最後の位置のまま初期人数に含めます。
+  防御側には符号を反転した報酬が入ります。
+- `physics_backend` の既定値は `numpy` です。`numba` を選ぶと距離行列を作らずに戦闘の影響を積算します。
+  初回コンパイルとライブラリ読み込みに時間とメモリを使います。浮動小数の加算順が異なるため長期の軌跡には差が出る場合があります。
 - オプションの自己対戦で `compute_match_results` に渡すのは新たに完了した対戦だけです。
   集計すると割り当てを解放し、戦略の組ごとに直近 `history_limit` 件（既定1,000件）の結果を残します。
   中断した対戦は `discard_episode(episode_id)` で解放します。
@@ -74,7 +80,38 @@ docker compose exec rayrl mypy kodoku_samples
 docker compose exec -e PYTHONPATH=/app/kodoku_samples rayrl python kodoku_samples/benchmarks/battlefield.py
 ```
 
-ベンチマークは固定シードで全員の行動をゼロにし、描画なしで3回の中央値を表示します。
+Numba版の計測にはベンチマークの末尾に `--backend numba` を付けます。
+固定シード、ゼロ行動、描画なし、ウォームアップ後3回の中央値です。
 `step` は観測生成を含み、`obs` は観測生成単体です。学習や初期化の時間は含みません。
-`peak` は初期化後の100ステップを tracemalloc で測ったピークです。
-観測順を保持する固定配列（総数 N に対して N² 個の整数）やプロセス全体の使用量は含みません。
+`init` は初期化とreset直後に残るメモリ、`peak` は別に測った100ステップのピークです。
+どちらもtracemallocの追跡対象のみで、プロセス全体のメモリではありません。
+最初のNumba計測のinitには遅延インポート分も含みます。
+
+実Rayの結合テストは通常スキップします。Composeの設定変更を反映した後に実行してください。
+通常学習の保存・復元・評価、2つのリモートEnvRunner、Tuneでのログとチェックポイントを確認します。
+
+```sh
+docker compose up -d --build rayrl
+sh scripts/test_cluster.sh
+```
+
+## 自己対戦
+
+通常は両陣営がそれぞれ1つのモジュールを使います。自己対戦を有効にするときは
+以下の `manager` を `KODOKUTrainer` または `tune_function` の `policy_mapping_manager` に渡します。
+
+```python
+from kodoku.self_play.policy import FictitiousSelfPlayManager
+
+manager = FictitiousSelfPlayManager(
+    agent_force_mapping_fn=lambda name: "blufor" if name.startswith("atk") else "redfor",
+    num_subpolicies=2,
+)
+```
+
+既定の抽選は一様です。全組が対戦した後に確率を変えるには `subpolicy_priority_fn` を指定します。
+入力は青の戦略、赤の戦略、各陣営の平均報酬の順に軸を持つ配列で、出力は行が青、列が赤の非負の重み行列です。
+各反復で完了した学習対戦だけを自動集計し、進行中の戦略は維持します。評価対戦は集計しません。
+集計件数は学習結果の `self_play_matches` で確認できます。ワーカー障害時の再送や履歴の永続化は行いません。
+
+[フォークとの機能比較](docs/kodoku-comparison.md)
