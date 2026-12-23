@@ -1,6 +1,6 @@
-"""非対称 Multi Agent 強化学習の実行."""
+"""Multi Agent 強化学習の実行."""
 
-from kodoku.config_loader import load_configs
+from kodoku.config_loader import load_configs, load_self_play_config
 from kodoku.env import SimpleBattlefieldEnv
 from kodoku.training.tune_function import tune_function
 from kodoku.utils import LogCallbacks
@@ -15,6 +15,7 @@ def main() -> None:
         callbacks=LogCallbacks,
         train_config=train_config,
         env_config=simulation_config,
+        self_play_config=load_self_play_config(),
     )
 
 

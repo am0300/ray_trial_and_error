@@ -11,7 +11,8 @@ from ray.rllib.core.rl_module.rl_module import RLModuleSpec
 from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
 
 from kodoku.env_wrapper import MultiEnvWrapper
-from kodoku.schemas import TrainingConfig
+from kodoku.schemas import SelfPlayConfig, TrainingConfig
+from kodoku.self_play.factory import create_manager
 from kodoku.self_play.policy import FictitiousSelfPlayManager, PolicyMappingManager
 from kodoku.self_play.sync import MatchCallbacks, MatchRouter
 
@@ -22,6 +23,7 @@ def get_algorithm_config(
     env_config: dict[str, Any],
     callbacks: type[RLlibCallback],
     policy_mapping_manager: PolicyMappingManager | None = None,
+    self_play_config: SelfPlayConfig | None = None,
 ) -> AlgorithmConfig:
     """呼び出し元の設定を変更せずに、両チーム用のRLModuleを構成する。"""
     settings = deepcopy(train_config)
@@ -33,6 +35,12 @@ def get_algorithm_config(
         spaces = sample_env.get_spaces()
     finally:
         sample_env.close()
+
+    options = self_play_config or SelfPlayConfig()
+    if options.mode != "disabled":
+        if policy_mapping_manager is not None:
+            raise ValueError("自己対戦設定と明示的なマネージャーは併用できません")
+        policy_mapping_manager = create_manager(options, shared="common" in spaces)
 
     def module_for(
         agent_id: str, episode: MultiAgentEpisode | None, **kwargs: Any

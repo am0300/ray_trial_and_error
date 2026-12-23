@@ -1,0 +1,20 @@
+# disabled / self_play / fictitious_self_play
+mode: disabled
+num_subpolicies: 1
+history_limit: 1000
+selection:
+  strategy: uniform
+
+statistics:
+  window_size: 100
+  draw_score: 0.5
+
+wolf:
+  enabled: false
+  metric: score_rate
+  min_episodes: 20
+  winning_threshold: 0.55
+  losing_threshold: 0.45
+  winning_lr_scale: 0.25
+  neutral_lr_scale: 1.0
+  losing_lr_scale: 1.0

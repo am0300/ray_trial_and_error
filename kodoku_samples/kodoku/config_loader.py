@@ -6,7 +6,7 @@ from typing import Any
 import yaml
 from pydantic import TypeAdapter
 
-from kodoku.schemas import Config, TrainingConfig
+from kodoku.schemas import Config, SelfPlayConfig, TrainingConfig
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs"
 
@@ -28,3 +28,13 @@ def load_configs() -> tuple[TrainingConfig, dict[str, Any]]:
     simulation = _load_yaml(CONFIG_DIR / "simulation_config.yaml")
     Config.model_validate(simulation)
     return TypeAdapter(TrainingConfig).validate_python(train), simulation
+
+
+def load_self_play_config() -> SelfPlayConfig:
+    """自己対戦の設定を読み込む。従来の設定ディレクトリでは無効とする。"""
+    path = CONFIG_DIR / "self_play_config.yaml"
+    return (
+        SelfPlayConfig.model_validate(_load_yaml(path))
+        if path.exists()
+        else SelfPlayConfig()
+    )
