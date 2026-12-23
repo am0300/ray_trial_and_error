@@ -1,7 +1,7 @@
 # Ray and KODOKU
 ray[data,rllib,train,tune]==2.61.0
 numpy
-pydantic
+pydantic>=2,<3
 PyYAML
 tensorboard
 opencv-python
@@ -14,3 +14,5 @@ torchvision
 # Development tools
 mypy
 ruff
+pytest
+types-PyYAML
