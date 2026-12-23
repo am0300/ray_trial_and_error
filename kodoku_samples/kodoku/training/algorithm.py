@@ -50,11 +50,20 @@ def get_algorithm_config(
             return team
         return policy_mapping_manager.get_policy_mapping(agent_id, team, episode)
 
-    self_play = isinstance(policy_mapping_manager, FictitiousSelfPlayManager)
+    custom_wolf = (
+        isinstance(policy_mapping_manager, FictitiousSelfPlayManager)
+        and policy_mapping_manager.wolf_fn is not None
+    )
+    if options.wolf.enabled or custom_wolf:
+        if settings["algorithm"] != "PPO" or settings["framework"] != "torch":
+            raise ValueError("WoLFはPyTorchのPPOに対応しています")
+        from kodoku.self_play.wolf import WolfLearner
+
+        settings["learners"]["learner_class"] = WolfLearner
     router = (
-        MatchRouter(mapping, policy_mapping_manager)
+        MatchRouter(mapping, policy_mapping_manager, options)
         if isinstance(policy_mapping_manager, FictitiousSelfPlayManager)
-        else module_for
+        else MatchRouter(module_for, None, options)
     )
     specs = {}
     for team, (observation_space, action_space) in spaces.items():
@@ -92,7 +101,5 @@ def get_algorithm_config(
         .training(**settings["training"])
         .evaluation(**settings["evaluation"])
         .debugging(**settings["debugging"])
-        .callbacks(
-            callbacks_class=[callbacks, MatchCallbacks] if self_play else callbacks
-        )
+        .callbacks(callbacks_class=[callbacks, MatchCallbacks])
     )

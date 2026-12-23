@@ -8,6 +8,7 @@ import ray
 
 from kodoku.config_loader import load_configs
 from kodoku.env import SimpleBattlefieldEnv
+from kodoku.schemas import SelfPlayConfig
 from kodoku.self_play.policy import FictitiousSelfPlayManager
 from kodoku.training.runtime import ray_session
 from kodoku.training.trainer import KODOKUTrainer
@@ -80,3 +81,38 @@ def test_tune_callback_and_checkpoint(tmp_path, settings):
     assert len(results) == 1
     assert results[0].metrics["env_runners"]["battlefield"]
     assert results[0].checkpoint is not None
+
+
+def test_wolf_remote_learners(tmp_path, settings):
+    """実際の分散Learner 2台で同じ倍率が適用されることを確認する。"""
+    train, sim = settings
+    train["learners"].update(num_learners=2, num_cpus_per_learner=1)
+    train["env_runners"].update(num_env_runners=1)
+    sim.update(
+        share_policy=False, battle_mode="asymmetric", atk_unit_speed=0, def_unit_speed=0
+    )
+    options = SelfPlayConfig(
+        mode="self_play", wolf={"enabled": True, "min_episodes": 1}
+    )
+    trainer = KODOKUTrainer(
+        str(tmp_path),
+        SimpleBattlefieldEnv,
+        LogCallbacks,
+        train,
+        sim,
+        self_play_config=options,
+    )
+    try:
+        result = trainer.trainer.train()
+        assert result["battle"]["def_win_rate"] == 1
+        assert result["wolf"]["def"]["lr_scale"] == 0.25
+
+        def read_lr(learner):
+            return learner.get_optimizers_for_module("def")[0][1].param_groups[0]["lr"]
+
+        values = [
+            r.get() for r in trainer.trainer.learner_group.foreach_learner(read_lr)
+        ]
+        assert values == pytest.approx([train["training"]["lr"] * 0.25] * 2)
+    finally:
+        trainer.shutdown()
