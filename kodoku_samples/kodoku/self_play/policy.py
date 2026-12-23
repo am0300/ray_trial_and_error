@@ -3,7 +3,6 @@
 from abc import ABCMeta, abstractmethod
 from collections import deque
 from collections.abc import Callable
-from typing import Any
 
 import numpy as np
 from ray.rllib.algorithms import Algorithm
@@ -175,16 +174,10 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
                 and np.isfinite(returns[module_id])
             }
 
-            def update_rates(learner: Any) -> None:
-                for module_id, scale in scales.items():
-                    for _, optimizer in learner.get_optimizers_for_module(module_id):
-                        for group in optimizer.param_groups:
-                            base = group.setdefault("initial_lr", group["lr"])
-                            group["lr"] = base * scale
+            # Pythonから従来の報酬ベース関数を渡した場合も同じ基準学習率を使う。
+            from kodoku.self_play.wolf import update_learners
 
-            for response in trainer.learner_group.foreach_learner(update_rates):
-                if not response.ok:
-                    raise response.get()
+            result["wolf"] = update_learners(trainer.learner_group, scales)
 
     def discard_episode(self, episode_id: str) -> None:
         """集計済み、または途中で中断した対戦の割り当てを破棄する。"""
