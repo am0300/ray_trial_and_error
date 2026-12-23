@@ -55,3 +55,32 @@ def test_collect_chunks_and_broadcast():
         assert router("blufor", episode) == "blufor_1"
     callback.on_train_result(algorithm=algo, result=result)
     assert result["self_play_matches"] == 0
+
+
+def test_uniform_play_counts_eliminated_agents_once():
+    from kodoku.self_play.sync import collect_match
+
+    def part(module, value):
+        return NS(module_id=module, get_return=lambda: value)
+
+    previous = NS(
+        agent_episodes={
+            "b1": part("attack", 1),
+            "b2": part("attack", 2),
+            "r": part("defense", -1),
+        }
+    )
+    current = NS(
+        custom_data={},
+        agent_episodes={"b2": part("attack", 3), "r": part("defense", -2)},
+    )
+    match = collect_match(
+        current, [previous], None, lambda a: "redfor" if a == "r" else "blufor"
+    )
+    assert (match.attacker_count, match.attacker_return) == (2, 6)
+    assert (match.defender_count, match.defender_return) == (1, -3)
+    manager = FictitiousSelfPlayManager(str, 30)
+    manager.policy_selection()
+    assert not manager.update_matches(None, {}, [match])
+    assert manager._history is None
+    assert manager._weights is None

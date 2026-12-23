@@ -3,12 +3,15 @@
 from abc import ABCMeta, abstractmethod
 from collections import deque
 from collections.abc import Callable
+from itertools import islice
 
 import numpy as np
 from ray.rllib.algorithms import Algorithm
 from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
 from ray.rllib.utils.metrics import ENV_RUNNER_RESULTS, EPISODE_MODULE_RETURN_MEAN
 from ray.rllib.utils.typing import ResultDict
+
+from kodoku.self_play.statistics import MatchResult
 
 type Rewards = dict[str, dict[tuple[str, str], float]]
 
@@ -87,26 +90,43 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         self.num_subpolicies = num_subpolicies
         self.episode_policy_mapping: dict[str, dict[str, int]] = {}
         self.episode_agent_mapping: dict[str, dict[str, str]] = {}
-        self.match_results: list[list[deque[np.ndarray]]] = [
-            [deque(maxlen=history_limit) for ri in range(self.num_subpolicies)]
-            for bi in range(self.num_subpolicies)
-        ]
-
+        self._history_limit = history_limit
+        self._history: list[list[deque[np.ndarray]]] | None = None
         self.subpolicy_priority_fn = subpolicy_priority_fn
-        # 報酬行列と同じく行が青、列が赤。flatten後の抽選順と一致させる。
-        self.selection = np.indices((num_subpolicies, num_subpolicies)).reshape(2, -1).T
-        self.p = np.ones((self.num_subpolicies, self.num_subpolicies), dtype=np.float32)
-        self.p /= np.sum(self.p)
-
+        self._weights: np.ndarray | None = None
         self.wolf_fn = wolf_fn
 
+    @property
+    def match_results(self) -> list[list[deque[np.ndarray]]]:
+        """優先度計算または明示的な履歴参照時だけ対戦表を確保する。"""
+        if self._history is None:
+            indices = range(self.num_subpolicies)
+            self._history = [
+                [deque(maxlen=self._history_limit) for _ in indices] for _ in indices
+            ]
+        return self._history
+
+    @property
+    def p(self) -> np.ndarray:
+        """互換用の抽選確率行列。通常の一様抽選では作らない。"""
+        if self._weights is None:
+            n = self.num_subpolicies
+            self._weights = np.full((n, n), 1 / (n * n), dtype=np.float32)
+        return self._weights
+
+    @p.setter
+    def p(self, weights: np.ndarray) -> None:
+        self._weights = weights
+
     def policy_selection(self) -> dict[str, int]:
-        """同じ陣営の全員が使う戦略を抽選する。"""
-        index = np.random.choice(len(self.selection), p=self.p.reshape(-1))
-        return {
-            "blufor": int(self.selection[index, 0]),
-            "redfor": int(self.selection[index, 1]),
-        }
+        """行が青、列が赤。従来と同じく1試合につき一様乱数を1回消費する。"""
+        count = self.num_subpolicies**2
+        if self._weights is None:
+            index = int(np.random.random() * count)
+        else:
+            index = int(np.random.choice(count, p=self._weights.ravel()))
+        blue, red = divmod(index, self.num_subpolicies)
+        return {"blufor": blue, "redfor": red}
 
     def subpolicy_name(self, policy_id: str, index: int) -> str:
         """戦略番号を付けてモジュールIDを作る。"""
@@ -150,34 +170,78 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
             ma_length=len(reward_list) // (self.num_subpolicies**2),
         )
 
-        if self.subpolicy_priority_fn is not None and match_matrix is not None:
-            weights = np.asarray(self.subpolicy_priority_fn(match_matrix), dtype=float)
-            total = weights.sum()
-            if (
-                weights.shape != self.p.shape
-                or not np.isfinite(total)
-                or total <= 0
-                or np.any(weights < 0)
-            ):
-                raise ValueError(
-                    "戦略の重みには合計が正の有限な非負の正方行列を指定してください"
-                )
-            self.p = weights / total
+        self._update_weights(match_matrix)
+        self._apply_wolf(trainer, result, policy_force_mapping)
 
+    def update_matches(
+        self, trainer: Algorithm, result: ResultDict, matches: list[MatchResult]
+    ) -> bool:
+        """集計済みの試合を受け取り、抽選確率を変更した場合だけ配信を要求する。"""
+        if not matches:
+            return False
         if self.wolf_fn is not None:
-            returns = result[ENV_RUNNER_RESULTS].get(EPISODE_MODULE_RETURN_MEAN, {})
-            scales = {
-                module_id: self.wolf_fn(returns[module_id])
-                for module_id, forces in policy_force_mapping.items()
-                if len(set(forces)) == 1
-                and module_id in returns
-                and np.isfinite(returns[module_id])
-            }
+            teams: dict[str, list[str]] = {}
+            for match in matches:
+                teams.setdefault(match.attacker_id, []).append("blufor")
+                teams.setdefault(match.defender_id, []).append("redfor")
+            self._apply_wolf(trainer, result, teams)
+        if self.subpolicy_priority_fn is None and self._history is None:
+            return False
+        for match in matches:
+            history = self.match_results[match.attacker_strategy][
+                match.defender_strategy
+            ]
+            history.append(
+                np.array(
+                    [
+                        match.attacker_return / match.attacker_count,
+                        match.defender_return / match.defender_count,
+                    ],
+                    dtype=np.float32,
+                )
+            )
+        if self.subpolicy_priority_fn is None:
+            return False
+        return self._update_weights(
+            self._matrix(len(matches) // self.num_subpolicies**2)
+        )
 
-            # Pythonから従来の報酬ベース関数を渡した場合も同じ基準学習率を使う。
-            from kodoku.self_play.wolf import update_learners
+    def _update_weights(self, matrix: np.ndarray | None) -> bool:
+        if self.subpolicy_priority_fn is None or matrix is None:
+            return False
+        weights = np.asarray(self.subpolicy_priority_fn(matrix), dtype=float)
+        total = weights.sum()
+        if (
+            weights.shape != self.p.shape
+            or not np.isfinite(total)
+            or total <= 0
+            or np.any(weights < 0)
+        ):
+            raise ValueError(
+                "戦略の重みには合計が正の有限な非負の正方行列を指定してください"
+            )
+        normalized = weights / total
+        if np.array_equal(normalized, self.p):
+            return False
+        self.p = normalized
+        return True
 
-            result["wolf"] = update_learners(trainer.learner_group, scales)
+    def _apply_wolf(
+        self, trainer: Algorithm, result: ResultDict, teams: dict[str, list[str]]
+    ) -> None:
+        if self.wolf_fn is None:
+            return
+        from kodoku.self_play.wolf import update_learners
+
+        returns = result[ENV_RUNNER_RESULTS].get(EPISODE_MODULE_RETURN_MEAN, {})
+        scales = {
+            module_id: self.wolf_fn(returns[module_id])
+            for module_id, forces in teams.items()
+            if len(set(forces)) == 1
+            and module_id in returns
+            and np.isfinite(returns[module_id])
+        }
+        result["wolf"] = update_learners(trainer.learner_group, scales)
 
     def discard_episode(self, episode_id: str) -> None:
         """集計済み、または途中で中断した対戦の割り当てを破棄する。"""
@@ -211,15 +275,21 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
             )
             self.discard_episode(episode_id)
 
+        return totals, self._matrix(ma_length), forces
+
+    def _matrix(self, length: int) -> np.ndarray | None:
+        """可変長の末尾だけ参照し、0なら全履歴を使う。"""
         matrix = np.empty(
             (self.num_subpolicies, self.num_subpolicies, 2), dtype=np.float32
         )
         for blue, row in enumerate(self.match_results):
             for red, history in enumerate(row):
                 if not history:
-                    return totals, None, forces
-                matrix[blue, red] = np.mean(list(history)[-ma_length:], axis=0)
-        return totals, matrix, forces
+                    return None
+                recent = list(islice(reversed(history), length or None))
+                recent.reverse()
+                matrix[blue, red] = np.mean(recent, axis=0)
+        return matrix
 
 
 class SelfPlayManager(FictitiousSelfPlayManager):

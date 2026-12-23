@@ -1,9 +1,25 @@
 """試合単位の移動統計。完了した対戦だけを学習側で集計する。"""
 
 from collections import Counter, deque
+from dataclasses import dataclass
 
 from kodoku.schemas import StatisticsConfig
 from kodoku.self_play.outcome import Finish, MatchOutcome
+
+
+@dataclass(frozen=True, slots=True)
+class MatchResult:
+    """1試合の転送単位。対戦行列の平均と勝敗統計の合計に同じ値を使う。"""
+
+    attacker_id: str
+    defender_id: str
+    attacker_return: float
+    defender_return: float
+    attacker_count: int
+    defender_count: int
+    attacker_strategy: int
+    defender_strategy: int
+    finish: Finish | None
 
 
 class Window:
@@ -36,6 +52,21 @@ class MatchStatistics:
         self.config = config
         self.battle = Window(config.window_size)
         self.modules: dict[str, Window] = {}
+
+    def update(self, matches: list[MatchResult]) -> None:
+        """完了した試合を受信順に取り込む。"""
+        for match in matches:
+            if match.finish is None:
+                continue
+            self.record(
+                match.finish,
+                match.attacker_id,
+                match.defender_id,
+                {
+                    match.attacker_id: match.attacker_return,
+                    match.defender_id: match.defender_return,
+                },
+            )
 
     def record(
         self, end: Finish, attack: str, defense: str, returns: dict[str, float]
