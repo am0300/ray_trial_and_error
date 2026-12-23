@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from kodoku.schemas import WolfConfig
+from kodoku.config import WolfConfig
 from kodoku.self_play.wolf import WolfLearner, lr_scale, update_learners
 
 

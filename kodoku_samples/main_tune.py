@@ -1,9 +1,9 @@
 """Multi Agent 強化学習の実行."""
 
-from kodoku.config_loader import load_configs, load_self_play_config
+from kodoku.config import load_configs, load_self_play_config
 from kodoku.env import SimpleBattlefieldEnv
+from kodoku.self_play.callbacks import LogCallbacks
 from kodoku.training.tune_function import tune_function
-from kodoku.utils import LogCallbacks
 
 
 def main() -> None:

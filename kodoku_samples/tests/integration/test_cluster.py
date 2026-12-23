@@ -6,14 +6,13 @@ import numpy as np
 import pytest
 import ray
 
-from kodoku.config_loader import load_configs
+from kodoku.config import SelfPlayConfig, load_configs
 from kodoku.env import SimpleBattlefieldEnv
-from kodoku.schemas import SelfPlayConfig
+from kodoku.self_play.callbacks import LogCallbacks
 from kodoku.self_play.policy import FictitiousSelfPlayManager
-from kodoku.training.runtime import ray_session
+from kodoku.training.algorithm import ray_session
 from kodoku.training.trainer import KODOKUTrainer
 from kodoku.training.tune_function import tune_function
-from kodoku.utils import LogCallbacks
 
 pytestmark = pytest.mark.skipif(
     os.getenv("KODOKU_RUN_CLUSTER") != "1",

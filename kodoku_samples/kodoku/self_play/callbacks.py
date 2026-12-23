@@ -1,17 +1,21 @@
-"""完了した対戦を回収して勝敗を集計し、戦略と学習率を更新する。"""
+"""戦闘イベントの記録、試合の集計と戦略の同期。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from itertools import chain
 from typing import Any
 
 from ray.rllib.algorithms.algorithm import Algorithm
 from ray.rllib.callbacks.callbacks import RLlibCallback
 from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
+from ray.rllib.utils.metrics.metrics_logger import MetricsLogger
 
-from kodoku.schemas import SelfPlayConfig
-from kodoku.self_play.factory import force_for
-from kodoku.self_play.outcome import Finish
-from kodoku.self_play.policy import FictitiousSelfPlayManager
+from kodoku.config import SelfPlayConfig
+from kodoku.reward import Finish
+from kodoku.self_play.policy import (
+    FictitiousSelfPlayManager,
+    PolicyMappingManager,
+    force_for,
+)
 from kodoku.self_play.statistics import MatchResult, MatchStatistics
 
 _PAIR = "kodoku_match"
@@ -40,15 +44,15 @@ def collect_match(
 
     pair = episode.custom_data.get(_PAIR, {})
     return MatchResult(
-        ids["blufor"],
-        ids["redfor"],
-        returns["blufor"],
-        returns["redfor"],
-        counts["blufor"],
-        counts["redfor"],
-        pair.get("blufor", 0),
-        pair.get("redfor", 0),
-        end,
+        attacker_id=ids["blufor"],
+        defender_id=ids["redfor"],
+        attacker_return=returns["blufor"],
+        defender_return=returns["redfor"],
+        attacker_count=counts["blufor"],
+        defender_count=counts["redfor"],
+        attacker_strategy=pair.get("blufor", 0),
+        defender_strategy=pair.get("redfor", 0),
+        finish=end,
     )
 
 
@@ -58,13 +62,18 @@ class MatchRouter:
     def __init__(
         self,
         mapping: Callable[[str, MultiAgentEpisode | None], str],
-        manager: FictitiousSelfPlayManager | None,
+        manager: PolicyMappingManager | None,
         options: SelfPlayConfig | None = None,
     ) -> None:
         """各ワーカーが独立した送信待ちキューを持つ。"""
         self.mapping = mapping
-        self.manager = manager
-        self.team_for = manager.agent_force_mapping_fn if manager else force_for
+        self._mapping_manager = manager
+        self.manager = (
+            manager if isinstance(manager, FictitiousSelfPlayManager) else None
+        )
+        self.team_for = (
+            self.manager.agent_force_mapping_fn if self.manager else force_for
+        )
         self.options = options or SelfPlayConfig()
         self.pending: list[MatchResult] = []
 
@@ -73,8 +82,10 @@ class MatchRouter:
     ) -> str:
         """進行中の対戦は確率更新後も同じ戦略を使う。"""
         team = self.mapping(agent_id, episode)
-        if self.manager is None:
+        if self._mapping_manager is None:
             return team
+        if self.manager is None:
+            return self._mapping_manager.get_policy_mapping(agent_id, team, episode)
         # RLlibは断片の復元中にも既存の割り当ての既定値を問い合わせる。
         # custom_dataが初期化される前に新たな抽選をしない。
         if episode is None or not hasattr(episode, "custom_data"):
@@ -160,3 +171,27 @@ class MatchCallbacks(RLlibCallback):
             runner.config.policy_mapping_fn.manager.p = weights.copy()
 
         group.foreach_env_runner(broadcast)
+
+
+class LogCallbacks(RLlibCallback):
+    """並列環境ごとにイベントを記録する。"""
+
+    def on_episode_step(
+        self,
+        *,
+        episode: MultiAgentEpisode,
+        env: Any,
+        env_index: int,
+        metrics_logger: MetricsLogger,
+        **kwargs: Any,
+    ) -> None:
+        """現在の環境のイベントだけを反復単位で合算する。"""
+        events = env.envs[env_index].unwrapped.log()["events"]
+        for name, value in events.items():
+            metrics_logger.log_value(("battlefield", name), float(value), reduce="sum")
+
+
+def print_network_architecture(trainer: Algorithm, module_ids: Iterable[str]) -> None:
+    """指定されたモジュールのネットワークを表示する。"""
+    for module_id in module_ids:
+        print(module_id, trainer.get_module(module_id))

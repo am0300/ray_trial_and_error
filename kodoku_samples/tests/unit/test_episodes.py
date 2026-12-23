@@ -3,12 +3,11 @@
 import pytest
 from ray.rllib.env.multi_agent_env_runner import MultiAgentEnvRunner
 
-from kodoku.config_loader import load_configs
+from kodoku.config import load_configs
 from kodoku.env import SimpleBattlefieldEnv
+from kodoku.self_play.callbacks import LogCallbacks, drain
 from kodoku.self_play.policy import FictitiousSelfPlayManager
-from kodoku.self_play.sync import drain
 from kodoku.training.algorithm import get_algorithm_config
-from kodoku.utils import LogCallbacks
 
 
 @pytest.mark.parametrize(

@@ -12,11 +12,10 @@ from ray.rllib.utils.metrics import (
 )
 from ray.tune.result_grid import ResultGrid
 
-from kodoku.env_wrapper import MultiEnvWrapper
-from kodoku.schemas import SelfPlayConfig, TrainingConfig
+from kodoku.config import SelfPlayConfig, TrainingConfig
+from kodoku.env import MultiEnvWrapper
 from kodoku.self_play.policy import PolicyMappingManager
-from kodoku.training.algorithm import get_algorithm_config
-from kodoku.training.runtime import ray_session
+from kodoku.training.algorithm import get_algorithm_config, ray_session
 
 
 def tune_function(

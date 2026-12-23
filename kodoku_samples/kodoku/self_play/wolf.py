@@ -5,7 +5,7 @@ from typing import Any
 
 from ray.rllib.algorithms.ppo.torch.ppo_torch_learner import PPOTorchLearner
 
-from kodoku.schemas import WolfConfig
+from kodoku.config import WolfConfig
 
 type Rates = dict[str, dict[str, float]]
 

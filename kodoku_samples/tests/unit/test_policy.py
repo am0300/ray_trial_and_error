@@ -60,3 +60,11 @@ def test_seeded_uniform_sequence():
             assert np.random.random() == following
     finally:
         np.random.set_state(state)
+
+
+@pytest.mark.parametrize("length,expected", [(0, 2.0), (1, 3.0), (2, 2.5), (10, 2.0)])
+def test_recent_matches(length, expected):
+    manager = FictitiousSelfPlayManager(str, 1)
+    for number in (1, 2, 3):
+        _, matrix, _ = manager.compute_match_results(matchup(manager, number), length)
+    np.testing.assert_array_equal(matrix, [[[expected, -expected]]])

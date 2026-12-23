@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from kodoku.schemas import Unit
+from kodoku.config import Unit
 from simulator.objects import Matrix, SimpleBattlefieldUnit, State
 
 type Effects = tuple[Matrix, Matrix]

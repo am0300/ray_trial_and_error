@@ -7,8 +7,7 @@ from ray.tune.logger import TBXLoggerCallback
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from torch.utils.tensorboard import SummaryWriter
 
-from kodoku.training.metrics import match_scalars
-from kodoku.training.trainer import KODOKUTrainer
+from kodoku.training.trainer import KODOKUTrainer, match_scalars
 
 
 @pytest.mark.parametrize("tune", [False, True])

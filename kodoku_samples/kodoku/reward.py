@@ -1,6 +1,8 @@
-"""戦闘イベントから共有報酬を計算する。"""
+"""戦闘イベントから報酬と勝敗を計算する。"""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
 
 
 def attack_reward(events: Mapping[str, float]) -> float:
@@ -21,3 +23,45 @@ def symmetric_reward(events: Mapping[str, float]) -> float:
         + events.get("DEF_EXTINCT", 0)
         - events.get("ATK_EXTINCT", 0)
     )
+
+
+class MatchOutcome(StrEnum):
+    """攻撃側から見た試合結果。"""
+
+    ATTACKER_WIN = "attacker_win"
+    DEFENDER_WIN = "defender_win"
+    DRAW = "draw"
+
+
+@dataclass(frozen=True, slots=True)
+class Finish:
+    """終了時のイベントを試合ごとに一度だけ記録する。"""
+
+    outcome: MatchOutcome
+    length: int
+    breach: bool
+    timeout: bool
+    atk_extinct: bool
+    def_extinct: bool
+
+
+def finish(
+    events: Mapping[str, float], *, defense_line: bool, length: int
+) -> Finish | None:
+    """同時成立は引き分け。時間切れよりも突破・損耗条件を優先する。"""
+    breach = defense_line and bool(events.get("ATK_BREACH"))
+    atk = bool(events.get("ATK_EXTINCT"))
+    defense = bool(events.get("DEF_EXTINCT"))
+    win = breach if defense_line else defense
+    timeout = not (win or atk) and bool(events.get("TIMELIMIT"))
+    if timeout:
+        outcome = MatchOutcome.DEFENDER_WIN if defense_line else MatchOutcome.DRAW
+    elif win and atk:
+        outcome = MatchOutcome.DRAW
+    elif win:
+        outcome = MatchOutcome.ATTACKER_WIN
+    elif atk:
+        outcome = MatchOutcome.DEFENDER_WIN
+    else:
+        return None
+    return Finish(outcome, length, breach, timeout, atk, defense)

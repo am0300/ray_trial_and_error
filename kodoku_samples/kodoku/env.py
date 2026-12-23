@@ -1,20 +1,38 @@
-"""環境の定義."""
+"""マルチエージェント環境の契約とKODOKU環境。"""
 
 import os
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from gymnasium import spaces
+from gymnasium.spaces import Box
+from ray.rllib.env.multi_agent_env import MultiAgentEnv
 from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
 from ray.rllib.utils.typing import MultiAgentDict
 
-from kodoku.env_wrapper import MultiEnvWrapper
+from kodoku.config import Config
 from kodoku.observation import Observations, build_observations
-from kodoku.reward import attack_reward, symmetric_reward
-from kodoku.schemas import Config
-from kodoku.self_play.outcome import Finish, finish
+from kodoku.reward import Finish, attack_reward, finish, symmetric_reward
 from simulator.engine import SimpleBattlefieldSimulator
+
+
+class MultiEnvWrapper(MultiAgentEnv, ABC):
+    """学習設定とイベント集計に必要な操作を定義する。"""
+
+    @abstractmethod
+    def get_policy_mapping_fn(self) -> Callable[[str, MultiAgentEpisode | None], str]:
+        """エージェントとモジュールの対応関数を返す。"""
+
+    @abstractmethod
+    def get_spaces(self) -> dict[str, tuple[Box, Box]]:
+        """方策ごとの観測空間と行動空間を返す。"""
+
+    @abstractmethod
+    def log(self) -> dict:
+        """最後のステップで発生したイベントを返す。"""
+
 
 type StepResult = tuple[
     Observations,
