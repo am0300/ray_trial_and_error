@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from kodoku.config_loader import load_configs
+from kodoku.config import load_configs
 from kodoku.env import SimpleBattlefieldEnv
 
 

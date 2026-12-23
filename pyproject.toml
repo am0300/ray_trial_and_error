@@ -4,7 +4,7 @@ line-length = 88
 src = ["kodoku_samples"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "B", "I", "UP", "D100", "D101", "D102", "D103", "D107"]
+select = ["E4", "E7", "E9", "F", "B", "I", "UP", "D100", "D101", "D102", "D103", "D107", "C90", "SIM", "PERF"]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 [tool.ruff.lint.per-file-ignores]
@@ -17,6 +17,7 @@ explicit_package_bases = true
 disallow_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
+warn_unreachable = true
 exclude = ["kodoku_samples/tests/"]
 
 [[tool.mypy.overrides]]

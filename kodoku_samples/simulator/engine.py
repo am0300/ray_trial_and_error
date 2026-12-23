@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from kodoku.schemas import Config, Unit
+from kodoku.config import Config, Unit
 from simulator.physics import Team, combat
 
 

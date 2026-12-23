@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from kodoku.schemas import Unit
+from kodoku.config import Unit
 
 type Matrix = NDArray[np.float64]
 

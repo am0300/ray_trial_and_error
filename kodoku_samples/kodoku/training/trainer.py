@@ -1,6 +1,6 @@
 """通常学習の実行、記録、復元。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack
 from math import isfinite
 from numbers import Real
@@ -16,12 +16,27 @@ from ray.rllib.utils.metrics import (
 )
 from torch.utils.tensorboard import SummaryWriter
 
-from kodoku.env_wrapper import MultiEnvWrapper
-from kodoku.schemas import SelfPlayConfig, TrainingConfig
+from kodoku.config import SelfPlayConfig, TrainingConfig
+from kodoku.env import MultiEnvWrapper
 from kodoku.self_play.policy import PolicyMappingManager
-from kodoku.training.algorithm import get_algorithm_config
-from kodoku.training.metrics import SECTIONS, match_scalars
-from kodoku.training.runtime import ray_session
+from kodoku.training.algorithm import get_algorithm_config, ray_session
+
+SECTIONS = ("battle", "self_play", "wolf")
+
+
+def _scalars(prefix: str, values: Mapping[str, Any]) -> Iterator[tuple[str, float]]:
+    for name, value in values.items():
+        if isinstance(value, Real) and isfinite(value):
+            yield f"{prefix}/{name}", float(value)
+
+
+def match_scalars(result: Mapping[str, Any]) -> Iterator[tuple[str, float]]:
+    """戦場全体は直接、自己対戦とWoLFはモジュール別に記録する。"""
+    yield from _scalars("battle", result.get("battle", {}))
+    for section in ("self_play", "wolf"):
+        for module, values in result.get(section, {}).items():
+            yield from _scalars(f"{section}/{module}", values)
+
 
 type Result = dict[str, Any]
 

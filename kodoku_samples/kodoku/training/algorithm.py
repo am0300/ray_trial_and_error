@@ -1,20 +1,38 @@
-"""通常学習とTuneに共通するRLlib設定。"""
+"""通常学習とTuneに共通するRayセッションとRLlib設定。"""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from typing import Any
 
+import ray
+from gymnasium.spaces import Box
 from ray.rllib.algorithms.algorithm_config import AlgorithmConfig
 from ray.rllib.algorithms.ppo import PPOConfig
 from ray.rllib.callbacks.callbacks import RLlibCallback
 from ray.rllib.core.rl_module.multi_rl_module import MultiRLModuleSpec
 from ray.rllib.core.rl_module.rl_module import RLModuleSpec
-from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
 
-from kodoku.env_wrapper import MultiEnvWrapper
-from kodoku.schemas import SelfPlayConfig, TrainingConfig
-from kodoku.self_play.factory import create_manager
-from kodoku.self_play.policy import FictitiousSelfPlayManager, PolicyMappingManager
-from kodoku.self_play.sync import MatchCallbacks, MatchRouter
+from kodoku.config import SelfPlayConfig, TrainingConfig
+from kodoku.env import MultiEnvWrapper
+from kodoku.self_play.callbacks import MatchCallbacks, MatchRouter
+from kodoku.self_play.policy import (
+    PolicyMappingManager,
+    create_manager,
+)
+
+
+@contextmanager
+def ray_session(options: dict[str, Any] | None = None) -> Iterator[None]:
+    """呼び出し元が用意したRayは維持し、ここで初期化した場合だけ終了する。"""
+    owns_ray = not ray.is_initialized()
+    if owns_ray:
+        ray.init(**(options or {}))
+    try:
+        yield
+    finally:
+        if owns_ray:
+            ray.shutdown()
 
 
 def get_algorithm_config(
@@ -42,40 +60,9 @@ def get_algorithm_config(
             raise ValueError("自己対戦設定と明示的なマネージャーは併用できません")
         policy_mapping_manager = create_manager(options, shared="common" in spaces)
 
-    def module_for(
-        agent_id: str, episode: MultiAgentEpisode | None, **kwargs: Any
-    ) -> str:
-        team = mapping(agent_id, episode)
-        if policy_mapping_manager is None:
-            return team
-        return policy_mapping_manager.get_policy_mapping(agent_id, team, episode)
-
-    custom_wolf = (
-        isinstance(policy_mapping_manager, FictitiousSelfPlayManager)
-        and policy_mapping_manager.wolf_fn is not None
-    )
-    if options.wolf.enabled or custom_wolf:
-        if settings["algorithm"] != "PPO" or settings["framework"] != "torch":
-            raise ValueError("WoLFはPyTorchのPPOに対応しています")
-        from kodoku.self_play.wolf import WolfLearner
-
-        settings["learners"]["learner_class"] = WolfLearner
-    router = (
-        MatchRouter(mapping, policy_mapping_manager, options)
-        if isinstance(policy_mapping_manager, FictitiousSelfPlayManager)
-        else MatchRouter(module_for, None, options)
-    )
-    specs = {}
-    for team, (observation_space, action_space) in spaces.items():
-        ids = (
-            policy_mapping_manager.get_policy_mapping_list(team)
-            if policy_mapping_manager
-            else [team]
-        )
-        for module_id in ids:
-            specs[module_id] = RLModuleSpec(
-                observation_space=observation_space, action_space=action_space
-            )
+    router = MatchRouter(mapping, policy_mapping_manager, options)
+    specs = _module_specs(spaces, policy_mapping_manager)
+    _configure_wolf(settings, router)
 
     if settings["algorithm"] == "PPO":
         config = PPOConfig()
@@ -103,3 +90,27 @@ def get_algorithm_config(
         .debugging(**settings["debugging"])
         .callbacks(callbacks_class=[callbacks, MatchCallbacks])
     )
+
+
+def _configure_wolf(settings: TrainingConfig, router: MatchRouter) -> None:
+    custom = router.manager is not None and router.manager.wolf_fn is not None
+    if not (router.options.wolf.enabled or custom):
+        return
+    if settings["algorithm"] != "PPO" or settings["framework"] != "torch":
+        raise ValueError("WoLFはPyTorchのPPOに対応しています")
+    from kodoku.self_play.wolf import WolfLearner
+
+    settings["learners"]["learner_class"] = WolfLearner
+
+
+def _module_specs(
+    spaces: dict[str, tuple[Box, Box]], manager: PolicyMappingManager | None
+) -> dict[str, RLModuleSpec]:
+    specs = {}
+    for team, (observation_space, action_space) in spaces.items():
+        ids = manager.get_policy_mapping_list(team) if manager else [team]
+        for module_id in ids:
+            specs[module_id] = RLModuleSpec(
+                observation_space=observation_space, action_space=action_space
+            )
+    return specs

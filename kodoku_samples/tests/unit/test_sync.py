@@ -5,8 +5,8 @@ from unittest.mock import Mock
 
 import numpy as np
 
+from kodoku.self_play.callbacks import MatchCallbacks, MatchRouter, collect_match
 from kodoku.self_play.policy import FictitiousSelfPlayManager
-from kodoku.self_play.sync import MatchCallbacks, MatchRouter
 
 
 def make_router():
@@ -53,13 +53,20 @@ def test_collect_chunks_and_broadcast():
         assert router("blufor", new) == "blufor_0"
         assert router("redfor", new) == "redfor_1"
         assert router("blufor", episode) == "blufor_1"
+    # 同じ対戦結果を追加しても確率が変わらなければ、回収だけで配信しない。
+    worker.config.policy_mapping_fn.pending.append(
+        collect_match(episode, [], None, str)
+    )
+    group = algo.env_runner_group
+    group.foreach_env_runner = Mock(wraps=group.foreach_env_runner)
+    callback.on_train_result(algorithm=algo, result=result)
+    assert result["self_play_matches"] == 1
+    group.foreach_env_runner.assert_called_once()
     callback.on_train_result(algorithm=algo, result=result)
     assert result["self_play_matches"] == 0
 
 
 def test_uniform_play_counts_eliminated_agents_once():
-    from kodoku.self_play.sync import collect_match
-
     def part(module, value):
         return NS(module_id=module, get_return=lambda: value)
 

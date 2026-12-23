@@ -4,15 +4,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from kodoku.training import runtime, trainer
+from kodoku.training import algorithm, trainer
 
 
 @pytest.mark.parametrize("existing", [True, False])
 def test_session_cleanup_on_exception(monkeypatch, existing):
     ray = Mock()
     ray.is_initialized.return_value = existing
-    monkeypatch.setattr(runtime, "ray", ray)
-    with pytest.raises(RuntimeError), runtime.ray_session({"num_cpus": 1}):
+    monkeypatch.setattr(algorithm, "ray", ray)
+    with pytest.raises(RuntimeError), algorithm.ray_session({"num_cpus": 1}):
         raise RuntimeError
     if existing:
         ray.init.assert_not_called()
@@ -25,7 +25,7 @@ def test_session_cleanup_on_exception(monkeypatch, existing):
 def test_writer_failure_stops_algorithm(monkeypatch):
     config = Mock()
     monkeypatch.setattr(trainer, "get_algorithm_config", Mock(return_value=config))
-    monkeypatch.setattr(runtime, "ray", Mock())
+    monkeypatch.setattr(algorithm, "ray", Mock())
     monkeypatch.setattr(trainer, "SummaryWriter", Mock(side_effect=OSError))
     with pytest.raises(OSError):
         trainer.KODOKUTrainer("unused", Mock(), Mock(), {}, {})

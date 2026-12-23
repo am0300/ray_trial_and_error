@@ -3,9 +3,8 @@
 import pytest
 from pydantic import ValidationError
 
-from kodoku.schemas import SelfPlayConfig
-from kodoku.self_play.factory import create_manager
-from kodoku.self_play.policy import SelfPlayManager
+from kodoku.config import SelfPlayConfig
+from kodoku.self_play.policy import SelfPlayManager, create_manager
 
 
 @pytest.mark.parametrize(

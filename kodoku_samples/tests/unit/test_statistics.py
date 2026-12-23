@@ -1,7 +1,7 @@
 """対戦履歴の上限、引き分け、戦略ごとの分母を確認する。"""
 
-from kodoku.schemas import StatisticsConfig
-from kodoku.self_play.outcome import finish
+from kodoku.config import StatisticsConfig
+from kodoku.reward import finish
 from kodoku.self_play.statistics import MatchStatistics
 
 

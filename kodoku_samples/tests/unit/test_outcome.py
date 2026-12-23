@@ -2,8 +2,8 @@
 
 import pytest
 
-from kodoku.self_play.outcome import MatchOutcome as O
-from kodoku.self_play.outcome import finish
+from kodoku.reward import MatchOutcome as O
+from kodoku.reward import finish
 
 
 @pytest.mark.parametrize(

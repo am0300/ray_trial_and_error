@@ -9,10 +9,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from kodoku.self_play.factory import force_for
-from kodoku.self_play.outcome import finish
-from kodoku.self_play.policy import FictitiousSelfPlayManager
-from kodoku.self_play.sync import MatchCallbacks, MatchRouter, drain
+from kodoku.reward import finish
+from kodoku.self_play.callbacks import MatchCallbacks, MatchRouter, drain
+from kodoku.self_play.policy import FictitiousSelfPlayManager, force_for
 
 
 def micros(task: Callable[[], object], count: int) -> float:

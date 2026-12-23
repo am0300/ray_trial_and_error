@@ -3,8 +3,8 @@
 from collections import Counter, deque
 from dataclasses import dataclass
 
-from kodoku.schemas import StatisticsConfig
-from kodoku.self_play.outcome import Finish, MatchOutcome
+from kodoku.config import StatisticsConfig
+from kodoku.reward import Finish, MatchOutcome
 
 
 @dataclass(frozen=True, slots=True)

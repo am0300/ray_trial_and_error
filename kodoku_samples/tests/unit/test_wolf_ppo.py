@@ -7,12 +7,10 @@ import pytest
 from ray.rllib.env.multi_agent_env_runner import MultiAgentEnvRunner
 from ray.rllib.utils.metrics import NUM_ENV_STEPS_SAMPLED_LIFETIME
 
-from kodoku.config_loader import load_configs
+from kodoku.config import SelfPlayConfig, load_configs
 from kodoku.env import SimpleBattlefieldEnv
-from kodoku.schemas import SelfPlayConfig
-from kodoku.self_play.sync import MatchCallbacks
+from kodoku.self_play.callbacks import LogCallbacks, MatchCallbacks
 from kodoku.training.algorithm import get_algorithm_config
-from kodoku.utils import LogCallbacks
 
 
 def test_schedule_after_two_updates():

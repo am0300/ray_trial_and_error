@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from kodoku.config import Config
 from kodoku.env import SimpleBattlefieldEnv
-from kodoku.schemas import Config
 
 
 def battlefield(**options):
