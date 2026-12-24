@@ -14,12 +14,13 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
 
 | 操作 | コマンド |
 | --- | --- |
-| 初回起動・依存関係変更後の再ビルド | `./docker_build.sh` |
-| 起動 | `./docker_up.sh` |
+| 初回起動・依存関係変更後の再ビルド | `docker compose up --build -d` |
+| 起動 | `docker compose up -d` |
 | シェルを開く | `docker compose exec rayrl bash` |
-| 停止 | `./docker_stop.sh` |
-| 停止してコンテナとネットワークを削除 | `./docker_down.sh` |
+| 停止 | `docker compose stop rayrl` |
+| 停止してコンテナとネットワークを削除 | `docker compose down` |
 
+従来の `docker_build.sh`、`docker_up.sh`、`docker_stop.sh`、`docker_down.sh` は上表のコマンドに移行しました。
 起動後は `sleep infinity` で待機します。学習は以下のスクリプトで開始します。
 コンテナ内だけに保存したログやチェックポイントは削除・再作成前に退避してください。
 
@@ -36,7 +37,7 @@ PyTorch は CPU 版です。OpenCV の画面表示には WSLg などの X11 環�
 ## Execution
 
 Ray 2.61.0 の RLModule、Learner、EnvRunner、ConnectorV2 を使います。
-依存関係の更新後は `./docker_build.sh` で再ビルドしてください。
+依存関係の更新後は `docker compose up --build -d` で再ビルドしてください。
 
 - `./run_kodoku_main.sh` は PPO を10イテレーション学習し、最後に評価します。
   `/app/log_dir/latest_log.json` に直近のイベント集計とモジュール別の平均リターンを保存します。
@@ -77,15 +78,31 @@ def_unit_speed: 0.05
 - 共有時も各ユニットが行動します。自己対戦で複数戦略を使う場合は `common_0` などの候補を共有し、戦略は陣営ごとに抽選します。
 - 方策の共有や人数を変えるとモジュール名や観測の次元が変わるため、以前のチェックポイントからの再開には元の設定を使ってください。
 
+## コードの読み方
+
+起点は通常学習の `kodoku_samples/main.py` と Tune の `main_tune.py` です。
+以下は `kodoku_samples/` からの相対パスです。
+
+| 確認したい処理 | ファイル |
+| --- | --- |
+| YAMLの読み込みと入力チェック | `kodoku/config.py` |
+| RLlibの設定、Rayの開始と終了 | `kodoku/algorithm.py` |
+| 学習ループ、ログ、保存・復元 | `kodoku/trainer.py` |
+| Tuneの試行とチェックポイント | `kodoku/tune_function.py` |
+| 対戦の進行、観測、報酬と勝敗 | `kodoku/env.py`、`observation.py`、`reward.py` |
+| 戦場の状態、戦闘計算、描画 | `simulator/engine.py`、`objects.py`、`physics.py`、`jit.py`、`renderer.py` |
+| 戦略選択、試合の同期、統計、学習率制御 | `kodoku/self_play/` |
+
+学習処理は公開モジュールに集約しました。内部の `kodoku.training.algorithm`、`kodoku.training.trainer`、
+`kodoku.training.tune_function` を直接使用していた場合は、import から `training.` を除いてください。
+`kodoku.runtime` と `kodoku.policy` は既存の実験コード向けの読み込み口です。
+
 ## 実装と設定の注意点
 
-- 環境の入出力を `kodoku/env.py`、観測順を `observation.py`、報酬を `reward.py` で管理します。
-  戦闘の進行、数値計算、描画はそれぞれ `simulator/engine.py`、`physics.py`、`renderer.py` が担当します。
+- 学習中は陣営ごとに状態を配列で保持します。`atk_units` や `def_units` で個別のユニットにアクセスした時点で、同じ配列を参照するオブジェクトを作ります。
 - 学習設定の最上位とシミュレーション設定で未定義のキーを指定するとエラーになります。
   `environment.env_config` の値はシミュレーション設定より優先されます。
   描画時の待ち時間は `render_delay_ms` で指定できます（既定値は1ミリ秒）。
-- `kodoku/training/` に学習処理、`kodoku/self_play/` に戦略と同期処理をまとめました。従来の `kodoku.algorithm`、`policy`、`runtime`、`trainer`、`tune_function` からの読み込みも維持しています。
-  内部モジュールを直接使う場合、設定は `kodoku.config`、環境の基底クラスは `kodoku.env`、勝敗判定は `kodoku.reward`、ログ用コールバックは `kodoku.self_play.callbacks` から読み込みます。
 - `simulation_config.yaml` の `approach_reward_scale` は既定で1です。従来の報酬で学習を再開する場合は **0** に設定してください。
   攻撃側の接近報酬は「移動前後の平均残距離の減少量 ÷ (depth − def_line) × 係数」です。
   防衛線を越えた分の残距離は0とし、撃破済みのユニットは最後の位置のまま初期人数に含めます。
@@ -99,7 +116,8 @@ def_unit_speed: 0.05
 ## テストと計測
 
 リポジトリ直下から実行します。単体テストだけを実行する場合は pytest に
-`kodoku_samples/tests/unit` を指定します。全件実行時には CPU で両陣営の PPO 更新も確認します。
+`kodoku_samples/tests/unit` を指定します。`kodoku_samples/tests/test_rllib.py` では CPU で両陣営の PPO 更新、分割された対戦の回収、WoLF の学習率を確認します。
+Ruff の C901 で関数ごとの循環的複雑度を6以下に保ちます。
 
 ```sh
 docker compose exec rayrl python -m pytest -q
