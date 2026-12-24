@@ -1,12 +1,15 @@
-"""複数のEnvRunnerを模して集計と配信を確認する。"""
+"""試合結果の回収、統計と同期。"""
 
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
 import numpy as np
 
+from kodoku.config import StatisticsConfig
+from kodoku.reward import finish
 from kodoku.self_play.callbacks import MatchCallbacks, MatchRouter, collect_match
 from kodoku.self_play.policy import FictitiousSelfPlayManager
+from kodoku.self_play.statistics import MatchStatistics
 
 
 def make_router():
@@ -91,3 +94,33 @@ def test_uniform_play_counts_eliminated_agents_once():
     assert not manager.update_matches(None, {}, [match])
     assert manager._history is None
     assert manager._weights is None
+
+
+def test_per_module_windows():
+    stats = MatchStatistics(StatisticsConfig(window_size=2, draw_score=0.25))
+    assert stats.summary() == {"matches_total": 0}
+    for key in ["DEF_EXTINCT", "ATK_EXTINCT", "TIMELIMIT"]:
+        stats.record(
+            finish({key: 1}, defense_line=False, length=8), "a", "b", {"a": 1, "b": -1}
+        )
+    snapshot = stats.snapshot()
+    assert snapshot["a"] == dict(
+        win_rate=0, score_rate=0.125, matches=3, window_matches=2, return_mean=1
+    )
+    assert snapshot["b"]["score_rate"] == 0.625
+    assert stats.summary()["draw_rate"] == 0.5
+    assert stats.summary()["timeout_rate"] == 0.5
+    stats.record(
+        finish({"ATK_BREACH": 1}, defense_line=True, length=2), "c", "c", {"c": 0}
+    )
+    assert stats.snapshot() == snapshot
+    assert stats.summary()["matches_total"] == 4
+    assert stats.summary()["episode_length_mean"] == 5
+    stats.record(
+        finish({"ATK_BREACH": 1}, defense_line=True, length=1),
+        "b",
+        "c",
+        {"b": 1, "c": 0},
+    )
+    assert stats.snapshot()["a"] == snapshot["a"]
+    assert stats.snapshot()["c"]["matches"] == 1
