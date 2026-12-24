@@ -6,7 +6,6 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from gymnasium import spaces
 from gymnasium.spaces import Box
 from ray.rllib.env.multi_agent_env import MultiAgentEnv
 from ray.rllib.env.multi_agent_episode import MultiAgentEpisode
@@ -63,7 +62,6 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
             )
             for i in range(count)
         ]
-        self._indices = {name: i for i, name in enumerate(self.possible_agents)}
         self.agents = self.possible_agents.copy()
         self._modules = {
             agent: "common" if self.config.share_policy else agent[:3]
@@ -77,10 +75,10 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
             a: spaces_by_module[m][1] for a, m in self._modules.items()
         }
 
-    def get_spaces(self) -> dict[str, tuple[spaces.Box, spaces.Box]]:
+    def get_spaces(self) -> dict[str, tuple[Box, Box]]:
         """学習モジュールごとに観測空間と行動空間を返す。"""
-        obs = spaces.Box(0, 1, (3 * len(self.possible_agents),), dtype=np.float32)
-        act = spaces.Box(-1, 1, (2,), dtype=np.float32)
+        obs = Box(0, 1, (3 * len(self.possible_agents),), dtype=np.float32)
+        act = Box(-1, 1, (2,), dtype=np.float32)
         return dict.fromkeys(self._modules.values(), (obs, act))
 
     def get_policy_mapping_fn(self) -> Callable[[str, MultiAgentEpisode | None], str]:
@@ -100,6 +98,12 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
         """初期配置を作り直し、全員を行動対象に戻す。"""
         super().reset(seed=seed, options=options)
         self.sim = SimpleBattlefieldSimulator(self.config, rng=self.np_random)
+        # ユニットの行番号は撃破後も固定。reset時に新しい配列へ結び直す。
+        self._rows = {
+            f"{team.stats.name}{i}": (team.state, i)
+            for team in (self.sim.attackers, self.sim.defenders)
+            for i in range(len(team.state.hp))
+        }
         self.events = {}
         self.finish = None
         self.agents = self.possible_agents.copy()
@@ -107,11 +111,10 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
 
     def step(self, action_dict: MultiAgentDict) -> StepResult:
         """今回の行動対象にだけ報酬と終了フラグを返す。"""
-        for team in (self.sim.attackers, self.sim.defenders):
-            state = team.state
-            for index, unit in enumerate(team.units):
-                if state.hp[index] > 0:
-                    state.accel[index] = action_dict[unit.name]
+        for name in self.agents:
+            state, index = self._rows[name]
+            if state.hp[index] > 0:
+                state.accel[index] = action_dict[name]
 
         events = self.events = self.sim.step()
         self.finish = finish(
@@ -124,19 +127,23 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
             if self.sim.uses_defense_line
             else symmetric_reward(events)
         )
-        rewards = {a: reward if a.startswith("atk") else -reward for a in self.agents}
-        hp = np.concatenate((self.sim.attackers.state.hp, self.sim.defenders.state.hp))
-        terminated = {
-            name: bool(done or hp[self._indices[name]] <= 0) for name in self.agents
-        }
-        truncated = {a: timeout and not terminated[a] for a in self.agents}
+        rewards = {}
+        terminated = {}
+        truncated = {}
+        survivors = []
+        for name in self.agents:
+            state, index = self._rows[name]
+            eliminated = done or bool(state.hp[index] <= 0)
+            rewards[name] = reward if name.startswith("atk") else -reward
+            terminated[name] = eliminated
+            truncated[name] = timeout and not eliminated
+            if not eliminated:
+                survivors.append(name)
         terminated["__all__"] = done
         truncated["__all__"] = timeout
         # 時間切れのときは価値推定に必要な最終観測を返す。
-        self.agents = [a for a in self.agents if not terminated[a]]
-        obs = self.get_obs()
-        if timeout:
-            self.agents = []
+        obs = build_observations(self.sim, survivors)
+        self.agents = [] if timeout else survivors
         if self.render_enabled:
             self.render()
         return obs, rewards, terminated, truncated, {}

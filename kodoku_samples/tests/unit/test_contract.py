@@ -87,3 +87,19 @@ def test_team_termination_takes_precedence():
     assert terminated["__all__"]
     assert not truncated["__all__"]
     assert env.agents == []
+
+
+def test_unit_views_preserve_actions_and_reset():
+    env = SimpleBattlefieldEnv({})
+    env.reset(seed=1)
+    actions = {name: np.array([0.25, 0.5], dtype=np.float32) for name in env.agents}
+    env.step(actions)
+    old = env.sim.atk_units[0]
+    np.testing.assert_array_equal(old.accel, actions["atk0"])
+    old.hp = 0.5
+    assert env.sim.attackers.state.hp[0] == 0.5
+    env.reset(seed=2)
+    advance(env)
+    assert env.sim.atk_units[0].hp == env.config.atk_unit_hp
+    np.testing.assert_array_equal(old.accel, actions["atk0"])
+    np.testing.assert_array_equal(env.sim.atk_units[0].accel, [0, 0])
