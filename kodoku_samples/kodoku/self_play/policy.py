@@ -188,24 +188,25 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
             self._apply_wolf(trainer, result, teams)
         if self.subpolicy_priority_fn is None and self._history is None:
             return False
-        for match in matches:
-            history = self.match_results[match.attacker_strategy][
-                match.defender_strategy
-            ]
-            history.append(
-                np.array(
-                    [
-                        match.attacker_return / match.attacker_count,
-                        match.defender_return / match.defender_count,
-                    ],
-                    dtype=np.float32,
-                )
-            )
+        self._record_matches(matches)
         if self.subpolicy_priority_fn is None:
             return False
         return self._update_weights(
             self._matrix(len(matches) // self.num_subpolicies**2)
         )
+
+    def _record_matches(self, matches: list[MatchResult]) -> None:
+        """戦略の評価には人数の異なる陣営を比較できるよう、1体あたりの値を使う。"""
+        table = self.match_results
+        for match in matches:
+            means = np.array(
+                [
+                    match.attacker_return / match.attacker_count,
+                    match.defender_return / match.defender_count,
+                ],
+                dtype=np.float32,
+            )
+            table[match.attacker_strategy][match.defender_strategy].append(means)
 
     def _update_weights(self, matrix: np.ndarray | None) -> bool:
         if self.subpolicy_priority_fn is None or matrix is None:

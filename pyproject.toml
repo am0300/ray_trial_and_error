@@ -28,3 +28,6 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["kodoku_samples/tests"]
 pythonpath = ["kodoku_samples"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 6

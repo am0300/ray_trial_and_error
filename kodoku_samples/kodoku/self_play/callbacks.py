@@ -67,12 +67,11 @@ class MatchRouter:
     ) -> None:
         """各ワーカーが独立した送信待ちキューを持つ。"""
         self.mapping = mapping
-        self._mapping_manager = manager
-        self.manager = (
-            manager if isinstance(manager, FictitiousSelfPlayManager) else None
-        )
+        self.manager = manager
         self.team_for = (
-            self.manager.agent_force_mapping_fn if self.manager else force_for
+            manager.agent_force_mapping_fn
+            if isinstance(manager, FictitiousSelfPlayManager)
+            else force_for
         )
         self.options = options or SelfPlayConfig()
         self.pending: list[MatchResult] = []
@@ -82,15 +81,15 @@ class MatchRouter:
     ) -> str:
         """進行中の対戦は確率更新後も同じ戦略を使う。"""
         team = self.mapping(agent_id, episode)
-        if self._mapping_manager is None:
-            return team
         if self.manager is None:
-            return self._mapping_manager.get_policy_mapping(agent_id, team, episode)
+            return team
+        if not isinstance(self.manager, FictitiousSelfPlayManager):
+            return self.manager.get_policy_mapping(agent_id, team, episode)
         # RLlibは断片の復元中にも既存の割り当ての既定値を問い合わせる。
         # custom_dataが初期化される前に新たな抽選をしない。
         if episode is None or not hasattr(episode, "custom_data"):
             return self.manager.subpolicy_name(team, 0)
-        force = self.manager.agent_force_mapping_fn(agent_id)
+        force = self.team_for(agent_id)
         if force not in ("blufor", "redfor"):
             raise ValueError(f"Unknown force: {force}")
         if _PAIR not in episode.custom_data:
@@ -151,7 +150,7 @@ class MatchCallbacks(RLlibCallback):
         self.stats.update(matches)
         result["battle"] = self.stats.summary()
         result["self_play"] = self.stats.snapshot()
-        if manager is None:
+        if not isinstance(manager, FictitiousSelfPlayManager):
             return
         result["self_play_matches"] = len(matches)
         changed = manager.update_matches(algorithm, result, matches)

@@ -1,5 +1,6 @@
 """勝敗スコアを使ったPPOのWoLF型学習率制御。"""
 
+from collections.abc import Iterable
 from math import isfinite
 from typing import Any
 
@@ -56,8 +57,13 @@ def update_learners(group: Any, scales: dict[str, float]) -> Rates:
     def apply(learner: WolfLearner) -> Rates:
         return learner.apply_scales(scales)
 
+    return _checked_rates(group.foreach_learner(apply))
+
+
+def _checked_rates(responses: Iterable[Any]) -> Rates:
+    """失敗したワーカーの例外を優先し、全員の学習率が一致した場合だけ返す。"""
     rates = None
-    for response in group.foreach_learner(apply):
+    for response in responses:
         if not response.ok:
             raise response.get()
         current = response.get()
