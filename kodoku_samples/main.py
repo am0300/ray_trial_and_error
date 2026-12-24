@@ -5,7 +5,7 @@ import json
 from kodoku.config import load_configs, load_self_play_config
 from kodoku.env import SimpleBattlefieldEnv
 from kodoku.self_play.callbacks import LogCallbacks
-from kodoku.training.trainer import KODOKUTrainer
+from kodoku.trainer import KODOKUTrainer
 
 
 def callback(trainer: KODOKUTrainer, epoch: int, result: dict) -> None:

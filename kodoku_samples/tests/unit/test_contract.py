@@ -47,3 +47,43 @@ def test_breach_reward_and_terminal_flags():
     assert not obs and done["__all__"] and not timeout["__all__"]
     assert rewards["atk0"] == pytest.approx(0.95)
     assert rewards["def0"] == pytest.approx(-0.95)
+
+
+def advance(env):
+    return env.step({name: np.zeros(2, dtype=np.float32) for name in env.agents})
+
+
+def test_eliminated_agent_is_reported_once():
+    env = SimpleBattlefieldEnv({})
+    env.reset(seed=2)
+    env.sim.atk_units[0].hp = 0
+    obs, rewards, terminated, _, _ = advance(env)
+    assert terminated["atk0"]
+    assert not terminated["__all__"]
+    assert "atk0" in rewards
+    assert "atk0" not in obs
+    for field in advance(env):
+        assert "atk0" not in field
+    assert "atk0" in env.reset()[0]
+
+
+def test_time_limit_returns_final_observations():
+    env = SimpleBattlefieldEnv({"atk_num": 11, "def_num": 1, "timelimit": 1})
+    env.reset(seed=3)
+    obs, _, terminated, truncated, _ = advance(env)
+    assert env.get_policy_mapping_fn()("atk10", None) == "atk"
+    assert env.observation_spaces["atk10"].contains(obs["atk10"])
+    assert truncated["__all__"]
+    assert not terminated["__all__"]
+    assert env.agents == []
+
+
+def test_team_termination_takes_precedence():
+    env = SimpleBattlefieldEnv({"timelimit": 1})
+    env.reset(seed=4)
+    for unit in env.sim.atk_units[:2]:
+        unit.hp = 0
+    _, _, terminated, truncated, _ = advance(env)
+    assert terminated["__all__"]
+    assert not truncated["__all__"]
+    assert env.agents == []

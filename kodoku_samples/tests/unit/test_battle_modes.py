@@ -1,4 +1,4 @@
-"""勝敗・報酬・方策共有を独立して検証する。"""
+"""対戦ルールごとの終了条件・勝敗・報酬。"""
 
 import numpy as np
 import pytest
@@ -6,6 +6,8 @@ from pydantic import ValidationError
 
 from kodoku.config import Config
 from kodoku.env import SimpleBattlefieldEnv
+from kodoku.reward import MatchOutcome as O
+from kodoku.reward import finish
 
 
 def battlefield(**options):
@@ -74,3 +76,29 @@ def test_defaults_and_validation():
     assert Config().battle_mode == "asymmetric" and not Config().share_policy
     with pytest.raises(ValidationError):
         Config(battle_mode="sym")
+
+
+@pytest.mark.parametrize(
+    ("line", "events", "expected"),
+    [
+        (True, ["ATK_BREACH"], O.ATTACKER_WIN),
+        (True, ["ATK_EXTINCT"], O.DEFENDER_WIN),
+        (True, ["DEF_EXTINCT"], None),
+        (True, ["ATK_BREACH", "ATK_EXTINCT"], O.DRAW),
+        (True, ["TIMELIMIT"], O.DEFENDER_WIN),
+        (False, ["TIMELIMIT"], O.DRAW),
+        (False, ["ATK_EXTINCT"], O.DEFENDER_WIN),
+        (False, ["DEF_EXTINCT"], O.ATTACKER_WIN),
+        (False, ["ATK_EXTINCT", "DEF_EXTINCT"], O.DRAW),
+        (False, ["ATK_BREACH"], None),
+        (False, ["TIMELIMIT", "DEF_EXTINCT"], O.ATTACKER_WIN),
+        (True, ["TIMELIMIT", "ATK_BREACH"], O.ATTACKER_WIN),
+    ],
+)
+def test_finish(line, events, expected):
+    result = finish(dict.fromkeys(events, 1), defense_line=line, length=11)
+    if expected is None:
+        assert result is None
+    else:
+        assert result.outcome == expected and result.length == 11
+        assert result.timeout == (events == ["TIMELIMIT"])

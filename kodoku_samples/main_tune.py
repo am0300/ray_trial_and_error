@@ -3,7 +3,7 @@
 from kodoku.config import load_configs, load_self_play_config
 from kodoku.env import SimpleBattlefieldEnv
 from kodoku.self_play.callbacks import LogCallbacks
-from kodoku.training.tune_function import tune_function
+from kodoku.tune_function import tune_function
 
 
 def main() -> None:
