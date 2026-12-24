@@ -3,6 +3,7 @@
 import numpy as np
 
 from kodoku.config import Config, Unit
+from simulator.objects import SimpleBattlefieldUnit
 from simulator.physics import Team, combat
 
 
@@ -56,8 +57,16 @@ class SimpleBattlefieldSimulator:
             0,
             config.def_spawn_line,
         )
-        self.atk_units = self.attackers.units
-        self.def_units = self.defenders.units
+
+    @property
+    def atk_units(self) -> list[SimpleBattlefieldUnit]:
+        """攻撃側のユニットを初期配置順に返す。"""
+        return self.attackers.units
+
+    @property
+    def def_units(self) -> list[SimpleBattlefieldUnit]:
+        """防御側のユニットを初期配置順に返す。"""
+        return self.defenders.units
 
     def _remaining(self) -> float:
         # 撃破済みも初期人数に含め、撃破だけで平均距離が変動するのを防ぐ。

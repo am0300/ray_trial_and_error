@@ -35,7 +35,7 @@ def build_observations(
         # 味方の列を2周分用意し、各生存者の開始位置から1周分だけコピーする。
         doubled = np.concatenate((allies, allies)).ravel()
         start = offset
-        for index in np.flatnonzero(team.state.hp > 0):
+        for index in np.flatnonzero(team.state.hp > 0).tolist():
             rows[offset, : allies.size] = doubled[3 * index : 3 * index + allies.size]
             offset += 1
         rows[start:offset, allies.size :] = enemies.ravel()
