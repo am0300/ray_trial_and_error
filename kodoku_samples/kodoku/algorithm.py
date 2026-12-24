@@ -17,6 +17,7 @@ from kodoku.config import SelfPlayConfig, TrainingConfig
 from kodoku.env import MultiEnvWrapper
 from kodoku.self_play.callbacks import MatchCallbacks, MatchRouter
 from kodoku.self_play.policy import (
+    FictitiousSelfPlayManager,
     PolicyMappingManager,
     create_manager,
 )
@@ -93,7 +94,10 @@ def get_algorithm_config(
 
 
 def _configure_wolf(settings: TrainingConfig, router: MatchRouter) -> None:
-    custom = router.manager is not None and router.manager.wolf_fn is not None
+    custom = (
+        isinstance(router.manager, FictitiousSelfPlayManager)
+        and router.manager.wolf_fn is not None
+    )
     if not (router.options.wolf.enabled or custom):
         return
     if settings["algorithm"] != "PPO" or settings["framework"] != "torch":

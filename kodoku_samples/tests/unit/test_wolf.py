@@ -52,3 +52,26 @@ def test_schedule_and_broadcast():
     assert update_learners(group, {"atk": 1.5})["atk"]["effective_lr"] == pytest.approx(
         0.0003
     )
+
+
+def test_no_learner_responses():
+    group = SimpleNamespace(foreach_learner=lambda fn: [])
+    with pytest.raises(RuntimeError, match="応答"):
+        update_learners(group, {"atk": 1})
+
+
+def test_inconsistent_learner_rates():
+    responses = [
+        SimpleNamespace(ok=True, get=Mock(return_value={"atk": {"effective_lr": lr}}))
+        for lr in (0.001, 0.002)
+    ]
+    group = SimpleNamespace(foreach_learner=lambda fn: responses)
+    with pytest.raises(RuntimeError, match="一致"):
+        update_learners(group, {"atk": 1})
+
+
+def test_surface_learner_error():
+    response = SimpleNamespace(ok=False, get=Mock(return_value=ValueError("optimizer")))
+    group = SimpleNamespace(foreach_learner=lambda fn: [response])
+    with pytest.raises(ValueError, match="optimizer"):
+        update_learners(group, {"atk": 1})

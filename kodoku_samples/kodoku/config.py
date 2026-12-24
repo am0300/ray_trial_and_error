@@ -140,11 +140,12 @@ class SelfPlayConfig(_Settings):
             raise ValueError("複数戦略には fictitious_self_play が必要です")
         if self.statistics.window_size > self.history_limit:
             raise ValueError("window_size は history_limit 以下にしてください")
-        if self.wolf.enabled:
-            if self.mode == "disabled":
-                raise ValueError("WoLFには自己対戦が必要です")
-            if self.wolf.min_episodes > self.statistics.window_size:
-                raise ValueError("min_episodes は window_size 以下にしてください")
+        if not self.wolf.enabled:
+            return self
+        if self.mode == "disabled":
+            raise ValueError("WoLFには自己対戦が必要です")
+        if self.wolf.min_episodes > self.statistics.window_size:
+            raise ValueError("min_episodes は window_size 以下にしてください")
         return self
 
 

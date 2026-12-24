@@ -108,9 +108,8 @@ class KODOKUTrainer:
         for tag, value in match_scalars(result):
             self.add_scalar(tag, value, epoch)
         for module_id, values in result.get(LEARNER_RESULTS, {}).items():
-            for key, value in values.items():
-                if isinstance(value, Real):
-                    self.add_scalar(f"learners/{module_id}/{key}", value, epoch)
+            for tag, value in _scalars(f"learners/{module_id}", values):
+                self.add_scalar(tag, value, epoch)
         for scope, values in (
             ("train", result),
             ("evaluation", result.get("evaluation", {})),
