@@ -54,11 +54,11 @@ Ray 2.61.0 の RLModule、Learner、EnvRunner、ConnectorV2 を使います。
 ## 対戦ルールの切り替え
 
 通常学習とTuneの両方で `kodoku_samples/configs/simulation_config.yaml` を使います。
-次の例は、既定の設定から両軍を同じ速度の3対3にして方策を共有する場合の変更箇所です。
+次の例は、既定の設定から両軍を同じ速度の3対3にして陣営ごとに方策を学習する場合の変更箇所です。
 
 ```yaml
 battle_mode: symmetric
-share_policy: true
+policy_sharing: team
 atk_num: 3
 def_num: 3
 atk_unit_speed: 0.05
@@ -74,9 +74,57 @@ def_unit_speed: 0.05
 どちらのルールでも勝敗が決まったステップでは時間切れより勝敗を優先します。
 
 - `battle_mode` を切り替えても、人数・配置・能力値はYAMLの指定を維持します。
-- `share_policy: false`（既定）では `atk` と `def` に分け、`true` では両軍で `common` を学習します。どちらのルールでも選択できます。
-- 共有時も各ユニットが行動します。自己対戦で複数戦略を使う場合は `common_0` などの候補を共有し、戦略は陣営ごとに抽選します。
-- 方策の共有や人数を変えるとモジュール名や観測の次元が変わるため、以前のチェックポイントからの再開には元の設定を使ってください。
+
+## 方策の割り当てと初期重み
+
+`simulation_config.yaml` の `policy_sharing` はどちらの対戦ルールでも指定できます。
+
+| 設定 | 4対3でのRLModule ID | 通常学習のモデル数 |
+| --- | --- | ---: |
+| `team`（既定） | `atk`、`def` | 2 |
+| `individual` | `atk0`〜`atk3`、`def0`〜`def2` | 7 |
+
+各ユニットは自分の観測から行動を決めます。`individual` でも報酬は陣営内で共通です。
+旧設定の `share_policy: false` は `policy_sharing: team` へ変更してください。
+`share_policy` キーと両陣営で重みを共有する `all` は受け付けません。
+
+### 同じモデルから始め、防御側を固定する
+
+学習中の `KODOKUTrainer` で `trainer.save_module("kodoku_samples/checkpoints/base", "atk")`
+を呼ぶと、価値関数を含む単体RLModuleを保存できます。次の実験で `team` を選び、
+`train_config.yaml` の該当箇所を次のように設定します。
+
+```yaml
+initial_weights:
+  atk: kodoku_samples/checkpoints/base
+  def: kodoku_samples/checkpoints/base
+
+multi_agent:
+  policies_to_train: [atk]
+```
+
+両方に同じ重みを読み込んでも、学習中のパラメータは独立しています。
+両方を更新する場合は `policies_to_train: null` を指定します。
+`initial_weights` は移植先IDから保存先ディレクトリへの対応です。
+省略、空の辞書、各IDの値が `null` の場合、その対象は新規初期化されます。
+Optimizerや学習回数を含めて再開する場合は同じ構成で `load_checkpoint` を使用してください。
+
+### ユニット別に初期値を選ぶ
+
+`individual` で攻撃側の先頭2体だけに別々のモデルを移植し、全員を学習する例です。
+
+```yaml
+initial_weights:
+  atk0: kodoku_samples/checkpoints/leader
+  atk1: kodoku_samples/checkpoints/support
+
+multi_agent:
+  policies_to_train: null
+```
+
+- 通常学習とTuneのどちらも起動時の作業ディレクトリ（Composeでは `/app`）を基準にパスを解決します。分散実行では全ノードから同じパスを参照できるようにしてください。
+- 信頼できる単体RLModuleの保存先を使ってください。観測順序・人数・行動空間・ネットワーク構成が一致することを確認してください。重みの形状変換や入力の並べ替えは行いません。
+- `fictitious_self_play` では戦略番号が末尾に付きます。2戦略なら `team` の攻撃側は `atk_0` と `atk_1`、`individual` の先頭ユニットは `atk0_0` と `atk0_1` です。初期重みと学習対象にはこの完全なIDを指定します。戦略番号は陣営ごとに抽選し、試合中は固定します。
 
 ## コードの読み方
 
@@ -155,7 +203,7 @@ sh scripts/test_cluster.sh
 
 ### WoLFを試す
 
-`simulation_config.yaml` の `share_policy: false` を維持し、以下を
+以下を
 `self_play_config.yaml` に設定します。省略した項目には既定値が入ります。
 
 ```yaml
@@ -181,8 +229,7 @@ PPO（PyTorch）の学習率に倍率を掛けるWoLF型の制御です。WoLF-P
 - 完了した試合が20件未満なら倍率は1。以降は55%以上で勝勢、45%以下で劣勢、それ以外は拮抗です。
 - 基準学習率が0.0004の場合、勝勢では0.0001、拮抗・劣勢では0.0004です。
   倍率は反復終了時に決め、次の更新に使います。スケジュール変更時も最新の基準値から計算します。
-- 共有方策でWoLFを使う場合は `mode: fictitious_self_play` と `num_subpolicies: 2` 以上を指定します。
-  同一モジュール同士の試合は全体統計にのみ入ります。評価試合は学習統計から除外します。
+- `team` と `individual` のどちらでもWoLFを使用できます。試合数は対戦ごとに1回、成績は参加したモジュールごとに1回記録します。評価試合は除外します。
 - 直近の統計と試合数はプロセス内で保持し、チェックポイントから再起動すると集計を再開します。
   履歴自体は復元されません。
 
@@ -230,7 +277,7 @@ manager = FictitiousSelfPlayManager(
 ### 自己対戦の処理と計測
 
 戦略の生成と抽選は `policy.py`、試合の回収と同期は `callbacks.py`、移動統計は `statistics.py`、学習率制御は `wolf.py` にあります。
-EnvRunnerはユニットのリターンを陣営別に合計し、複数の区間に登場するユニットを一度だけ数えます。
+EnvRunnerはユニットのリターンをモジュール別に合計し、複数の区間に登場するユニットを一度だけ数えます。
 一様抽選では通常、戦略数の二乗に比例する確率表と履歴を作りません。
 `p` や `match_results` を直接参照すると対応する表を確保します。履歴は確保後の試合から記録されます。
 
@@ -240,16 +287,9 @@ EnvRunnerはユニットのリターンを陣営別に合計し、複数の区�
 PYTHONPATH=kodoku_samples python kodoku_samples/benchmarks/self_play.py
 ```
 
-下表はPython 3.12、CPU、各陣営3戦略での一例です。変更前はPR #9の `fe23825` に計測コードを追加した状態です。
-
-| ユニット数 | 収集・集計時間（変更前 → 後） | 1試合のpickleサイズ（変更前 → 後） |
-| --- | ---: | ---: |
-| 4対3 | 28.8 → 14.6 µs | 410 → 190 B |
-| 20対20 | 55.2 → 24.5 µs | 1,288 → 190 B |
-| 100対100 | 152.6 → 70.7 µs | 5,611 → 190 B |
-
-固定の模擬エピソードを1試合ずつ500回処理し、3セットの中央値を1試合あたりに換算しています。
+固定の模擬エピソードを1試合ずつ500回処理し、3セットの中央値を1試合あたりに換算します。
 サイズは1件入りリストをpickleのprotocol 5で直列化した値です。直列化時間、実際の通信、PPOの学習時間は計測に含みません。
-100対100で同じ入力から100件を送信待ちにしたときの `tracemalloc` ピークは2,386.8 KiBから25.7 KiBになりました。
+Python 3.12、CPU、`team`、各陣営3戦略、100対100の一例では、収集・集計が78.1 µs、サイズが196 Bでした。
+`individual` では参加モジュール数に応じて記録するリターンの数も増えます。
 
 [フォークとの機能比較](docs/kodoku-comparison.md)

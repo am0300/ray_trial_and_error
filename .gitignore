@@ -208,3 +208,5 @@ __marimo__/
 
 # Tensorboard
 events.out.*
+# Local RLModule checkpoints
+/kodoku_samples/checkpoints/
