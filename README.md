@@ -88,43 +88,45 @@ def_unit_speed: 0.05
 旧設定の `share_policy: false` は `policy_sharing: team` へ変更してください。
 `share_policy` キーと両陣営で重みを共有する `all` は受け付けません。
 
-### 同じモデルから始め、防御側を固定する
+### 陣営別の初期重み
 
-学習中の `KODOKUTrainer` で `trainer.save_module("kodoku_samples/checkpoints/base", "atk")`
-を呼ぶと、価値関数を含む単体RLModuleを保存できます。次の実験で `team` を選び、
-`train_config.yaml` の該当箇所を次のように設定します。
+通常学習の `main.py` は学習終了時に `kodoku_samples/checkpoints/<UTC日時>/atk.npz` と
+`def.npz` を保存します。Composeで起動した場合もホスト側に残ります。
+各ファイルは方策と価値関数のパラメータを含むKODOKU用のNumPyアーカイブです。
+`team` では1方策、`individual` では陣営の人数分の方策を格納します。
+`fictitious_self_play` では各方策の全戦略が含まれます。
 
-```yaml
-initial_weights:
-  atk: kodoku_samples/checkpoints/base
-  def: kodoku_samples/checkpoints/base
-
-multi_agent:
-  policies_to_train: [atk]
-```
-
-両方に同じ重みを読み込んでも、学習中のパラメータは独立しています。
-両方を更新する場合は `policies_to_train: null` を指定します。
-`initial_weights` は移植先IDから保存先ディレクトリへの対応です。
-省略、空の辞書、各IDの値が `null` の場合、その対象は新規初期化されます。
-Optimizerや学習回数を含めて再開する場合は同じ構成で `load_checkpoint` を使用してください。
-
-### ユニット別に初期値を選ぶ
-
-`individual` で攻撃側の先頭2体だけに別々のモデルを移植し、全員を学習する例です。
+通常学習・Tune共通で、`train_config.yaml` に陣営ごとに1ファイルを指定します。
+以下は過去の2つの実験から攻撃側と防御側を選ぶ例です。日時の部分は実際の保存先に変更してください。
 
 ```yaml
 initial_weights:
-  atk0: kodoku_samples/checkpoints/leader
-  atk1: kodoku_samples/checkpoints/support
+  atk: kodoku_samples/checkpoints/<実験A>/atk.npz
+  def: kodoku_samples/checkpoints/<実験B>/def.npz
 
 multi_agent:
   policies_to_train: null
 ```
 
-- 通常学習とTuneのどちらも起動時の作業ディレクトリ（Composeでは `/app`）を基準にパスを解決します。分散実行では全ノードから同じパスを参照できるようにしてください。
-- 信頼できる単体RLModuleの保存先を使ってください。観測順序・人数・行動空間・ネットワーク構成が一致することを確認してください。重みの形状変換や入力の並べ替えは行いません。
-- `fictitious_self_play` では戦略番号が末尾に付きます。2戦略なら `team` の攻撃側は `atk_0` と `atk_1`、`individual` の先頭ユニットは `atk0_0` と `atk0_1` です。初期重みと学習対象にはこの完全なIDを指定します。戦略番号は陣営ごとに抽選し、試合中は固定します。
+- キーは `atk` と `def` のみです。省略または `null` の陣営は新規初期化します。相対パスは起動時の作業ディレクトリ（Composeでは `/app`）が基準です。Tuneの試行からも参照できる場所を指定してください。
+- 陣営名以外のIDが一致すれば、同じファイルで両陣営を独立して初期化できます。例えば `atk0_1` は `def0_1` に対応します。ユニット番号・戦略番号・パラメータ名・形状・型が一致しない場合は、どちらの陣営にも適用せずエラーにします。観測の意味や順序までは検証しません。
+- `policies_to_train` は学習するモジュールIDのリストです。全方策なら `null`、攻撃側だけなら通常の `team` で `[atk]`、4対3の `individual` で `[atk0, atk1, atk2, atk3]` です。複数戦略では `atk0_1` など戦略番号を含めます。
+- Pythonで個別に保存する場合は `trainer.save_team_weights("atk.npz", "atk")` を使います。保存先が既にある場合は置き換えます。
+
+### RLlibのチェックポイントとの使い分け
+
+`save_module` と `load_module` は単体RLModuleの保存・復元用です。
+Optimizerや学習回数を含む再開には `save_checkpoint` と `load_checkpoint` を使います。
+Tuneは引き続きRLlib標準のチェックポイントを保存します。
+標準の保存ディレクトリは `initial_weights` に直接指定できません。
+復元したAlgorithmから次のように陣営ごとのファイルを書き出せます。
+
+```python
+from kodoku.weights import save_team_weights
+
+save_team_weights(algorithm, "atk.npz", "atk")
+save_team_weights(algorithm, "def.npz", "def")
+```
 
 ## コードの読み方
 
@@ -136,6 +138,7 @@ multi_agent:
 | YAMLの読み込みと入力チェック | `kodoku/config.py` |
 | RLlibの設定、Rayの開始と終了 | `kodoku/algorithm.py` |
 | 学習ループ、ログ、保存・復元 | `kodoku/trainer.py` |
+| 陣営別の重みの保存と初期化 | `kodoku/weights.py` |
 | Tuneの試行とチェックポイント | `kodoku/tune_function.py` |
 | 対戦の進行、観測、報酬と勝敗 | `kodoku/env.py`、`observation.py`、`reward.py` |
 | 戦場の状態、戦闘計算、描画 | `simulator/engine.py`、`objects.py`、`physics.py`、`jit.py`、`renderer.py` |

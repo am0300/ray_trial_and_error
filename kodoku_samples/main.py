@@ -1,6 +1,8 @@
 """Multi Agent 強化学習の実行."""
 
 import json
+from datetime import UTC, datetime
+from pathlib import Path
 
 from kodoku.config import load_configs, load_self_play_config
 from kodoku.env import SimpleBattlefieldEnv
@@ -30,6 +32,11 @@ def main() -> None:
 
     try:
         trainer.train(10, epoch_callback=callback)
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        output = Path(__file__).resolve().parent / "checkpoints" / run_id
+        for team in ("atk", "def"):
+            trainer.save_team_weights(output / f"{team}.npz", team)
+        print(f"陣営別の初期重みを保存しました: {output}")
         trainer.evaluate()
     finally:
         trainer.shutdown()

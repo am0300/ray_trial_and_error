@@ -20,6 +20,7 @@ from kodoku.algorithm import get_algorithm_config, ray_session
 from kodoku.config import SelfPlayConfig, TrainingConfig
 from kodoku.env import MultiEnvWrapper
 from kodoku.self_play.policy import PolicyMappingManager
+from kodoku.weights import save_team_weights
 
 SECTIONS = ("battle", "self_play", "wolf")
 
@@ -150,6 +151,10 @@ class KODOKUTrainer:
     def get_module(self, module_id: str) -> RLModule | None:
         """サンプリング用モジュールを取得する。"""
         return self.trainer.get_module(module_id)
+
+    def save_team_weights(self, path: str | Path, team: str) -> Path:
+        """初期重みに再利用できるよう陣営全体を1ファイルに保存する。"""
+        return save_team_weights(self.trainer, path, team)
 
     def save_module(self, path: str | Path, module_id: str) -> str:
         """価値関数も含めるため、Learner側のモジュールを保存する。"""

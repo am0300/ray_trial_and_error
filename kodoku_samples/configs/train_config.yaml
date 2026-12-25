@@ -32,9 +32,10 @@ training:
 rl_module:
   model_config: {}
 
-# 保存済みRLModuleを読み込む場合は、移植先のIDごとにディレクトリを指定。
-# initial_weights: {atk: checkpoints/base, def: checkpoints/base}
-initial_weights: {}
+# team / individual 共通。各陣営の全方策を含む .npz を指定。null は新規初期化。
+initial_weights:
+  atk: null
+  def: null
 
 multi_agent:
   # null は全方策を学習。攻撃側だけ学習する例（team）は [atk]。

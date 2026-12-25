@@ -14,6 +14,7 @@ from kodoku.config import SelfPlayConfig, load_configs
 from kodoku.env import SimpleBattlefieldEnv
 from kodoku.self_play.callbacks import LogCallbacks, MatchCallbacks, drain
 from kodoku.self_play.policy import FictitiousSelfPlayManager
+from kodoku.weights import save_team_weights
 
 
 @pytest.mark.parametrize("mode", ["asymmetric", "symmetric"])
@@ -155,7 +156,7 @@ def test_schedule_after_two_updates(sharing):
 
 @pytest.mark.parametrize("sharing", ["team", "individual"])
 def test_warm_start_and_frozen_opponent(tmp_path, monkeypatch, sharing):
-    """同じ保存先から別名の2方策を初期化し、攻撃側だけ更新する。"""
+    """同じファイルから両陣営を初期化し、指定した攻撃方策だけ更新する。"""
     import numpy as np
     import ray
 
@@ -167,39 +168,45 @@ def test_warm_start_and_frozen_opponent(tmp_path, monkeypatch, sharing):
     train["environment"]["env_config"]["render"] = False
     train["training"]["num_epochs"] = 1
     sim.update(timelimit=8, atk_unit_speed=0, def_unit_speed=0)
-    source_config = get_algorithm_config(train, SimpleBattlefieldEnv, sim, LogCallbacks)
-    with ExitStack() as stack:
-        runner = MultiAgentEnvRunner(config=source_config)
-        stack.callback(runner.stop)
-        learner = source_config.build_learner(spaces=runner.get_spaces())
-        stack.callback(learner.shutdown)
-        source = learner.module["atk"]
-        with torch.no_grad():
-            for param in source.parameters():
-                param.fill_(0.007)
-        expected = source.get_state()
-        path = source.save_to_path(str(tmp_path / "source"))
-
-    atk, defense = ("atk", "def") if sharing == "team" else ("atk0", "def0")
-    sim["policy_sharing"] = sharing
-    train["initial_weights"] = {atk: path, defense: path}
+    sim.update(policy_sharing=sharing, atk_num=2, def_num=2)
+    path, expected = _save_attackers(train, sim, tmp_path)
+    atk = "atk" if sharing == "team" else "atk0"
+    train["initial_weights"] = {"atk": str(path), "def": str(path)}
     train["multi_agent"]["policies_to_train"] = [atk]
     config = get_algorithm_config(train, SimpleBattlefieldEnv, sim, LogCallbacks)
     algo = config.build_algo()
     try:
         before = algo.get_weights()
-        for mid in (atk, defense):
-            assert before[mid].keys() == expected.keys()
+        for mid in expected:
+            assert before[mid].keys() == expected[mid].keys()
             for key, value in before[mid].items():
-                np.testing.assert_array_equal(value, expected[key])
-            for key, value in (
-                algo.get_module(mid).get_state(inference_only=True).items()
-            ):
-                np.testing.assert_array_equal(value, expected[key])
+                np.testing.assert_array_equal(value, expected[mid][key])
+            inference = algo.get_module(mid).get_state(inference_only=True)
+            for key, value in inference.items():
+                np.testing.assert_array_equal(value, expected[mid][key])
         algo.train()
         after = algo.get_weights()
-        assert any(not np.array_equal(v, expected[k]) for k, v in after[atk].items())
-        for key, value in after[defense].items():
-            np.testing.assert_array_equal(value, expected[key])
+        assert any(
+            not np.array_equal(v, expected[atk][k]) for k, v in after[atk].items()
+        )
+        for mid in expected.keys() - {atk}:
+            for key, value in after[mid].items():
+                np.testing.assert_array_equal(value, expected[mid][key])
     finally:
         algo.stop()
+
+
+def _save_attackers(train, sim, tmp_path):
+    source = get_algorithm_config(
+        train, SimpleBattlefieldEnv, sim, LogCallbacks
+    ).build_algo()
+    try:
+        weights = source.get_weights()
+        for i, mid in enumerate(sorted(weights)):
+            for value in weights[mid].values():
+                value.fill(0.007 * (i + 1))
+        source.set_weights(weights)
+        path = save_team_weights(source, tmp_path / "attack.npz", "atk")
+        return path, {mid: weights["atk" + mid[3:]] for mid in weights}
+    finally:
+        source.stop()
