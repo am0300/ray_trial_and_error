@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 import ray
@@ -11,7 +12,7 @@ from ray.rllib.algorithms.algorithm_config import AlgorithmConfig
 from ray.rllib.algorithms.ppo import PPOConfig
 from ray.rllib.callbacks.callbacks import RLlibCallback
 from ray.rllib.core.rl_module.multi_rl_module import MultiRLModuleSpec
-from ray.rllib.core.rl_module.rl_module import RLModuleSpec
+from ray.rllib.core.rl_module.rl_module import RLModule, RLModuleSpec
 
 from kodoku.config import SelfPlayConfig, TrainingConfig
 from kodoku.env import MultiEnvWrapper
@@ -63,6 +64,7 @@ def get_algorithm_config(
 
     router = MatchRouter(mapping, policy_mapping_manager, options)
     specs = _module_specs(spaces, policy_mapping_manager)
+    _configure_modules(settings, specs)
     _configure_wolf(settings, router)
 
     if settings["algorithm"] == "PPO":
@@ -118,3 +120,42 @@ def _module_specs(
                 observation_space=observation_space, action_space=action_space
             )
     return specs
+
+
+def _configure_modules(
+    settings: TrainingConfig, specs: dict[str, RLModuleSpec]
+) -> None:
+    """初期重みの移植先と学習対象を、戦略番号を展開した後のIDで検証する。"""
+    _validate_trainable(settings["multi_agent"].get("policies_to_train"), specs)
+    for module_id, source in settings.get("initial_weights", {}).items():
+        if module_id not in specs:
+            raise ValueError(f"initial_weights: 未定義のモジュール {module_id}")
+        if source is not None:
+            specs[module_id].load_state_path = _module_path(module_id, source)
+
+
+def _validate_trainable(targets: Any, specs: dict[str, RLModuleSpec]) -> None:
+    if targets is None or callable(targets):
+        return
+    if not isinstance(targets, (list, set, tuple)) or not targets:
+        raise ValueError(
+            "policies_to_train は null または空でないIDリストを指定してください"
+        )
+    unknown = set(targets) - specs.keys()
+    if unknown:
+        raise ValueError(f"policies_to_train: 未定義のモジュール {unknown}")
+
+
+def _module_path(module_id: str, source: str) -> str:
+    """Tuneの試行で作業ディレクトリが変わる前に、単体RLModuleのパスを確定する。"""
+    if not source.strip():
+        raise ValueError(f"initial_weights.{module_id}: 空のパスは指定できません")
+    path = Path(source).expanduser().resolve()
+    if not path.is_dir():
+        raise FileNotFoundError(f"initial_weights.{module_id}: {path}")
+    state = path / RLModule.STATE_FILE_NAME
+    if not any(state.with_suffix(ext).is_file() for ext in (".pkl", ".msgpack")):
+        raise ValueError(
+            f"initial_weights.{module_id}: RLModuleの保存先を指定してください: {path}"
+        )
+    return str(path)

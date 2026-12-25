@@ -74,3 +74,34 @@ def test_no_wolf_or_completed_matches():
     assert dict(match_scalars({"battle": {"matches_total": 0}, "self_play": {}})) == {
         "battle/matches_total": 0
     }
+
+
+def test_tune_individual_strategy_weights(tmp_path, monkeypatch):
+    from kodoku.config import SelfPlayConfig, load_configs
+    from kodoku.env import SimpleBattlefieldEnv
+    from kodoku.self_play.callbacks import LogCallbacks
+
+    monkeypatch.chdir(tmp_path)
+    directory = tmp_path / "saved"
+    directory.mkdir()
+    (directory / "module_state.pkl").touch()
+    train, sim = load_configs()
+    sim["policy_sharing"] = "individual"
+    train["initial_weights"] = {"atk0_1": "saved", "def0_0": None}
+    train["multi_agent"]["policies_to_train"] = ["atk0_1"]
+    options = SelfPlayConfig(mode="fictitious_self_play", num_subpolicies=2)
+    tuner = Mock()
+    tuner.return_value.fit.return_value.errors = []
+    monkeypatch.setattr(tune_function.tune, "Tuner", tuner)
+    monkeypatch.setattr(algorithm, "ray", Mock())
+    tune_function.tune_function(
+        "logs", SimpleBattlefieldEnv, LogCallbacks, train, sim, self_play_config=options
+    )
+    cfg = tuner.call_args.kwargs["param_space"]
+    specs = cfg.rl_module_spec.rl_module_specs
+    assert len(specs) == 2 * (sim["atk_num"] + sim["def_num"])
+    assert {
+        mid: spec.load_state_path for mid, spec in specs.items() if spec.load_state_path
+    } == {"atk0_1": str(directory)}
+    assert cfg.policies_to_train == ["atk0_1"]
+    assert train["initial_weights"]["atk0_1"] == "saved"

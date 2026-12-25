@@ -32,7 +32,12 @@ training:
 rl_module:
   model_config: {}
 
+# 保存済みRLModuleを読み込む場合は、移植先のIDごとにディレクトリを指定。
+# initial_weights: {atk: checkpoints/base, def: checkpoints/base}
+initial_weights: {}
+
 multi_agent:
+  # null は全方策を学習。攻撃側だけ学習する例（team）は [atk]。
   policies_to_train: null
 
 learners:

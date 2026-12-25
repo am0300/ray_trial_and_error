@@ -4,7 +4,10 @@ import pytest
 from pydantic import ValidationError
 
 from kodoku import config
+from kodoku.algorithm import get_algorithm_config
 from kodoku.config import Config, SelfPlayConfig
+from kodoku.env import SimpleBattlefieldEnv
+from kodoku.self_play.callbacks import LogCallbacks
 from kodoku.self_play.policy import SelfPlayManager, create_manager
 
 
@@ -79,3 +82,29 @@ def test_manager():
 def test_unsupported_sharing(invalid):
     with pytest.raises(ValidationError):
         Config.model_validate(invalid)
+
+
+@pytest.mark.parametrize(
+    "module,source,error",
+    [
+        ("common", None, ValueError),
+        ("atk0", None, ValueError),
+        ("atk", "", ValueError),
+        ("atk", "missing", FileNotFoundError),
+        ("atk", ".", ValueError),
+    ],
+)
+def test_invalid_weight_source(module, source, error, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    train, sim = config.load_configs()
+    train["initial_weights"] = {module: source}
+    with pytest.raises(error, match="initial_weights"):
+        get_algorithm_config(train, SimpleBattlefieldEnv, sim, LogCallbacks)
+
+
+@pytest.mark.parametrize("targets", [[], ["atk0"], "atk"])
+def test_invalid_trainable_modules(targets):
+    train, sim = config.load_configs()
+    train["multi_agent"]["policies_to_train"] = targets
+    with pytest.raises(ValueError, match="policies_to_train"):
+        get_algorithm_config(train, SimpleBattlefieldEnv, sim, LogCallbacks)
