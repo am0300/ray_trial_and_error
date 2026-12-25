@@ -151,3 +151,55 @@ def test_schedule_after_two_updates(sharing):
                 scale = 1.5 if module.startswith("atk") else 0.25
                 opt = learner.get_optimizers_for_module(module)[0][1]
                 assert opt.param_groups[0]["lr"] == pytest.approx(base * scale)
+
+
+@pytest.mark.parametrize("sharing", ["team", "individual"])
+def test_warm_start_and_frozen_opponent(tmp_path, monkeypatch, sharing):
+    """同じ保存先から別名の2方策を初期化し、攻撃側だけ更新する。"""
+    import numpy as np
+    import ray
+
+    # Rayサービスとオブジェクトストアだけを置き換え、PPOの初期化と同期を通す。
+    monkeypatch.setattr(ray, "init", Mock())
+    monkeypatch.setattr(ray, "put", lambda value, **kwargs: value)
+    monkeypatch.setattr(ray, "get", lambda value, **kwargs: value)
+    train, sim = load_configs()
+    train["environment"]["env_config"]["render"] = False
+    train["training"]["num_epochs"] = 1
+    sim.update(timelimit=8, atk_unit_speed=0, def_unit_speed=0)
+    source_config = get_algorithm_config(train, SimpleBattlefieldEnv, sim, LogCallbacks)
+    with ExitStack() as stack:
+        runner = MultiAgentEnvRunner(config=source_config)
+        stack.callback(runner.stop)
+        learner = source_config.build_learner(spaces=runner.get_spaces())
+        stack.callback(learner.shutdown)
+        source = learner.module["atk"]
+        with torch.no_grad():
+            for param in source.parameters():
+                param.fill_(0.007)
+        expected = source.get_state()
+        path = source.save_to_path(str(tmp_path / "source"))
+
+    atk, defense = ("atk", "def") if sharing == "team" else ("atk0", "def0")
+    sim["policy_sharing"] = sharing
+    train["initial_weights"] = {atk: path, defense: path}
+    train["multi_agent"]["policies_to_train"] = [atk]
+    config = get_algorithm_config(train, SimpleBattlefieldEnv, sim, LogCallbacks)
+    algo = config.build_algo()
+    try:
+        before = algo.get_weights()
+        for mid in (atk, defense):
+            assert before[mid].keys() == expected.keys()
+            for key, value in before[mid].items():
+                np.testing.assert_array_equal(value, expected[key])
+            for key, value in (
+                algo.get_module(mid).get_state(inference_only=True).items()
+            ):
+                np.testing.assert_array_equal(value, expected[key])
+        algo.train()
+        after = algo.get_weights()
+        assert any(not np.array_equal(v, expected[k]) for k, v in after[atk].items())
+        for key, value in after[defense].items():
+            np.testing.assert_array_equal(value, expected[key])
+    finally:
+        algo.stop()
