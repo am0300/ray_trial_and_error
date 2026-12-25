@@ -87,8 +87,8 @@ def test_uniform_play_counts_eliminated_agents_once():
     match = collect_match(
         current, [previous], None, lambda a: "redfor" if a == "r" else "blufor"
     )
-    assert (match.attacker_count, match.attacker_return) == (2, 6)
-    assert (match.defender_count, match.defender_return) == (1, -3)
+    assert (match.attacker_count, match.attacker_returns["attack"]) == (2, 6)
+    assert (match.defender_count, match.defender_returns["defense"]) == (1, -3)
     manager = FictitiousSelfPlayManager(str, 30)
     manager.policy_selection()
     assert not manager.update_matches(None, {}, [match])
@@ -101,7 +101,7 @@ def test_per_module_windows():
     assert stats.summary() == {"matches_total": 0}
     for key in ["DEF_EXTINCT", "ATK_EXTINCT", "TIMELIMIT"]:
         stats.record(
-            finish({key: 1}, defense_line=False, length=8), "a", "b", {"a": 1, "b": -1}
+            finish({key: 1}, defense_line=False, length=8), {"a": 1}, {"b": -1}
         )
     snapshot = stats.snapshot()
     assert snapshot["a"] == dict(
@@ -111,16 +111,41 @@ def test_per_module_windows():
     assert stats.summary()["draw_rate"] == 0.5
     assert stats.summary()["timeout_rate"] == 0.5
     stats.record(
-        finish({"ATK_BREACH": 1}, defense_line=True, length=2), "c", "c", {"c": 0}
+        finish({"ATK_BREACH": 1}, defense_line=True, length=2), {"d": 0}, {"e": 0}
     )
-    assert stats.snapshot() == snapshot
+    assert stats.snapshot()["a"] == snapshot["a"]
     assert stats.summary()["matches_total"] == 4
     assert stats.summary()["episode_length_mean"] == 5
     stats.record(
         finish({"ATK_BREACH": 1}, defense_line=True, length=1),
-        "b",
-        "c",
-        {"b": 1, "c": 0},
+        {"b": 1},
+        {"c": 0},
     )
     assert stats.snapshot()["a"] == snapshot["a"]
     assert stats.snapshot()["c"]["matches"] == 1
+
+
+def test_individual_scores_include_eliminated_units():
+    def part(name, value):
+        return NS(module_id=name, get_return=lambda: value)
+
+    previous = NS(agent_episodes={"atk0": part("atk0", 1), "atk1": part("atk1", 2)})
+    current = NS(
+        custom_data={},
+        agent_episodes={"atk1": part("atk1", 3), "def0": part("def0", -3)},
+    )
+    end = finish({"ATK_BREACH": 1}, defense_line=True, length=8)
+    match = collect_match(
+        current,
+        [previous],
+        end,
+        lambda a: "blufor" if a.startswith("atk") else "redfor",
+    )
+    stats = MatchStatistics(StatisticsConfig())
+    stats.update([match])
+    snapshot = stats.snapshot()
+    assert stats.summary()["matches_total"] == 1
+    assert snapshot["atk0"]["return_mean"] == 1
+    assert snapshot["atk1"]["return_mean"] == 5
+    assert snapshot["def0"]["win_rate"] == 0
+    assert snapshot["atk0"]["win_rate"] == snapshot["atk1"]["win_rate"] == 1

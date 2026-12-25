@@ -54,21 +54,28 @@ def test_invalid(options):
 
 
 def test_manager():
-    assert create_manager(SelfPlayConfig(), shared=False) is None
+    assert create_manager(SelfPlayConfig()) is None
     single = SelfPlayConfig(mode="self_play", history_limit=120)
-    manager = create_manager(single, shared=False)
+    manager = create_manager(single)
     assert isinstance(manager, SelfPlayManager)
     assert manager.match_results[0][0].maxlen == 120
     multiple = SelfPlayConfig(mode="fictitious_self_play", num_subpolicies=3)
-    assert create_manager(multiple, shared=True).get_policy_mapping_list("common") == [
-        "common_0",
-        "common_1",
-        "common_2",
+    assert create_manager(multiple).get_policy_mapping_list("atk") == [
+        "atk_0",
+        "atk_1",
+        "atk_2",
     ]
 
 
-def test_shared_wolf():
-    with pytest.raises(ValueError, match="2戦略"):
-        create_manager(
-            SelfPlayConfig(mode="self_play", wolf={"enabled": True}), shared=True
-        )
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"share_policy": True},
+        {"share_policy": False},
+        {"policy_sharing": "all"},
+        {"policy_sharing": True},
+    ],
+)
+def test_unsupported_sharing(invalid):
+    with pytest.raises(ValidationError):
+        Config.model_validate(invalid)
