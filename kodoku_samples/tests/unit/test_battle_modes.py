@@ -43,9 +43,9 @@ def test_simultaneous_combat_on_final_step(attack, defense, score):
     assert reward["def0"] == pytest.approx(-score)
 
 
-@pytest.mark.parametrize("shared", [False, True])
-def test_line_is_ignored_even_after_crossing(shared):
-    env = battlefield(share_policy=shared, timelimit=2)
+@pytest.mark.parametrize("sharing", ["team", "individual"])
+def test_line_is_ignored_even_after_crossing(sharing):
+    env = battlefield(policy_sharing=sharing, timelimit=2)
     env.sim.attackers.state.pos[:] = [0.51, 0]
     env.sim.defenders.state.pos[:] = [0, 1]
     actions = {name: np.array([-1, 0]) for name in env.agents}
@@ -73,7 +73,7 @@ def test_odd_team_size():
 
 
 def test_defaults_and_validation():
-    assert Config().battle_mode == "asymmetric" and not Config().share_policy
+    assert Config().battle_mode == "asymmetric" and Config().policy_sharing == "team"
     with pytest.raises(ValidationError):
         Config(battle_mode="sym")
 

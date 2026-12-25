@@ -17,11 +17,11 @@ from kodoku.self_play.policy import FictitiousSelfPlayManager
 
 
 @pytest.mark.parametrize("mode", ["asymmetric", "symmetric"])
-@pytest.mark.parametrize("shared", [False, True])
-def test_ppo_updates_each_module(mode, shared):
+@pytest.mark.parametrize("sharing", ["team", "individual"])
+def test_ppo_updates_each_module(mode, sharing):
     train, simulation = load_configs()
     train["environment"]["env_config"]["render"] = False
-    simulation.update(timelimit=8, battle_mode=mode, share_policy=shared)
+    simulation.update(timelimit=8, battle_mode=mode, policy_sharing=sharing)
     config = get_algorithm_config(train, SimpleBattlefieldEnv, simulation, LogCallbacks)
     assert config.enable_rl_module_and_learner
     assert config.enable_env_runner_and_connector_v2
@@ -32,7 +32,11 @@ def test_ppo_updates_each_module(mode, shared):
         episodes = runner.sample(num_timesteps=32)
         learner = config.build_learner(spaces=runner.get_spaces())
         stack.callback(learner.shutdown)
-        modules = ("common",) if shared else ("atk", "def")
+        modules = (
+            SimpleBattlefieldEnv(simulation).possible_agents
+            if sharing == "individual"
+            else ("atk", "def")
+        )
         assert set(config.policies) == set(modules)
         before = {
             m: [p.detach().clone() for p in learner.module[m].parameters()]
@@ -49,15 +53,15 @@ def test_ppo_updates_each_module(mode, shared):
 
 
 @pytest.mark.parametrize(
-    ("mode", "shared"), [("asymmetric", False), ("symmetric", True)]
+    ("mode", "sharing"), [("asymmetric", "team"), ("symmetric", "individual")]
 )
-def test_match_spans_multiple_rollouts(mode, shared):
+def test_match_spans_multiple_rollouts(mode, sharing):
     train, simulation = load_configs()
     train["environment"]["env_config"]["render"] = False
     train["env_runners"]["num_envs_per_env_runner"] = 1
     simulation.update(
         battle_mode=mode,
-        share_policy=shared,
+        policy_sharing=sharing,
         timelimit=8,
         atk_unit_speed=0,
         def_unit_speed=0,
@@ -74,20 +78,32 @@ def test_match_spans_multiple_rollouts(mode, shared):
         assert not drain(runner)
         runner.sample(num_timesteps=4)
         (match,) = drain(runner)
-        attack, defense = ("common", "common") if shared else ("atk", "def")
-        assert match.attacker_id == f"{attack}_{match.attacker_strategy}"
-        assert match.defender_id == f"{defense}_{match.defender_strategy}"
+        for team, scores, strategy in (
+            ("atk", match.attacker_returns, match.attacker_strategy),
+            ("def", match.defender_returns, match.defender_strategy),
+        ):
+            names = (
+                [team]
+                if sharing == "team"
+                else [f"{team}{i}" for i in range(simulation[f"{team}_num"])]
+            )
+            assert set(scores) == {f"{name}_{strategy}" for name in names}
         assert match.attacker_count == simulation["atk_num"]
         assert match.defender_count == simulation["def_num"]
         expected = 0.0 if mode == "symmetric" else 0.5
-        assert match.attacker_return == pytest.approx(-expected * match.attacker_count)
-        assert match.defender_return == pytest.approx(expected * match.defender_count)
+        assert sum(match.attacker_returns.values()) == pytest.approx(
+            -expected * match.attacker_count
+        )
+        assert sum(match.defender_returns.values()) == pytest.approx(
+            expected * match.defender_count
+        )
         assert not drain(runner)
     finally:
         runner.stop()
 
 
-def test_schedule_after_two_updates():
+@pytest.mark.parametrize("sharing", ["team", "individual"])
+def test_schedule_after_two_updates(sharing):
     train, sim = load_configs()
     train["environment"]["env_config"]["render"] = False
     train["training"].update(lr=[[0, 0.0004], [64, 0.0002]], num_epochs=1)
@@ -95,7 +111,7 @@ def test_schedule_after_two_updates():
         timelimit=8,
         atk_unit_speed=0,
         def_unit_speed=0,
-        share_policy=False,
+        policy_sharing=sharing,
         battle_mode="asymmetric",
     )
     options = SelfPlayConfig(
@@ -129,6 +145,9 @@ def test_schedule_after_two_updates():
             callback.on_train_result(algorithm=algo, result=result)
             assert result["battle"]["matches_total"] == step // 8
             assert result["battle"]["def_win_rate"] == 1
-            for module, scale in [("atk", 1.5), ("def", 0.25)]:
+            assert set(result["self_play"]) == set(config.policies)
+            for module in config.policies:
+                assert result["self_play"][module]["matches"] == step // 8
+                scale = 1.5 if module.startswith("atk") else 0.25
                 opt = learner.get_optimizers_for_module(module)[0][1]
                 assert opt.param_groups[0]["lr"] == pytest.approx(base * scale)

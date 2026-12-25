@@ -88,7 +88,10 @@ def test_wolf_remote_learners(tmp_path, settings):
     train["learners"].update(num_learners=2, num_cpus_per_learner=1)
     train["env_runners"].update(num_env_runners=1)
     sim.update(
-        share_policy=False, battle_mode="asymmetric", atk_unit_speed=0, def_unit_speed=0
+        policy_sharing="team",
+        battle_mode="asymmetric",
+        atk_unit_speed=0,
+        def_unit_speed=0,
     )
     options = SelfPlayConfig(
         mode="self_play", wolf={"enabled": True, "min_episodes": 1}

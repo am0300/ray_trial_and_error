@@ -11,10 +11,8 @@ from kodoku.reward import Finish, MatchOutcome
 class MatchResult:
     """1試合の転送単位。対戦行列の平均と勝敗統計の合計に同じ値を使う。"""
 
-    attacker_id: str
-    defender_id: str
-    attacker_return: float
-    defender_return: float
+    attacker_returns: dict[str, float]
+    defender_returns: dict[str, float]
     attacker_count: int
     defender_count: int
     attacker_strategy: int
@@ -58,20 +56,12 @@ class MatchStatistics:
         for match in matches:
             if match.finish is None:
                 continue
-            self.record(
-                match.finish,
-                match.attacker_id,
-                match.defender_id,
-                {
-                    match.attacker_id: match.attacker_return,
-                    match.defender_id: match.defender_return,
-                },
-            )
+            self.record(match.finish, match.attacker_returns, match.defender_returns)
 
     def record(
-        self, end: Finish, attack: str, defense: str, returns: dict[str, float]
+        self, end: Finish, attack: dict[str, float], defense: dict[str, float]
     ) -> None:
-        """同一モジュール同士の対戦は全体統計のみに含める。"""
+        """試合数は1回、勝敗とリターンは参加したモジュールごとに1回記録する。"""
         win = end.outcome == MatchOutcome.ATTACKER_WIN
         loss = end.outcome == MatchOutcome.DEFENDER_WIN
         draw = end.outcome == MatchOutcome.DRAW
@@ -85,14 +75,13 @@ class MatchStatistics:
             atk_extinct_rate=end.atk_extinct,
             def_extinct_rate=end.def_extinct,
         )
-        if attack == defense:
-            return
-        for module, won in ((attack, win), (defense, loss)):
-            if module not in self.modules:
-                self.modules[module] = Window(self.config.window_size)
-            self.modules[module].add(
-                win_rate=won, draw_rate=draw, return_mean=returns[module]
-            )
+        for scores, won in ((attack, win), (defense, loss)):
+            for module, value in scores.items():
+                if module not in self.modules:
+                    self.modules[module] = Window(self.config.window_size)
+                self.modules[module].add(
+                    win_rate=won, draw_rate=draw, return_mean=value
+                )
 
     def snapshot(self) -> dict[str, dict[str, float]]:
         """各モジュールの参加試合数、勝率、引き分け込みのスコアを返す。"""

@@ -172,7 +172,7 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         )
 
         self._update_weights(match_matrix)
-        self._apply_wolf(trainer, result, policy_force_mapping)
+        self._apply_wolf(trainer, result, set(policy_force_mapping))
 
     def update_matches(
         self, trainer: Algorithm, result: ResultDict, matches: list[MatchResult]
@@ -181,11 +181,11 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         if not matches:
             return False
         if self.wolf_fn is not None:
-            teams: dict[str, list[str]] = {}
+            modules: set[str] = set()
             for match in matches:
-                teams.setdefault(match.attacker_id, []).append("blufor")
-                teams.setdefault(match.defender_id, []).append("redfor")
-            self._apply_wolf(trainer, result, teams)
+                modules.update(match.attacker_returns)
+                modules.update(match.defender_returns)
+            self._apply_wolf(trainer, result, modules)
         if self.subpolicy_priority_fn is None and self._history is None:
             return False
         self._record_matches(matches)
@@ -201,8 +201,8 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         for match in matches:
             means = np.array(
                 [
-                    match.attacker_return / match.attacker_count,
-                    match.defender_return / match.defender_count,
+                    sum(match.attacker_returns.values()) / match.attacker_count,
+                    sum(match.defender_returns.values()) / match.defender_count,
                 ],
                 dtype=np.float32,
             )
@@ -229,7 +229,7 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         return True
 
     def _apply_wolf(
-        self, trainer: Algorithm, result: ResultDict, teams: dict[str, list[str]]
+        self, trainer: Algorithm, result: ResultDict, modules: set[str]
     ) -> None:
         if self.wolf_fn is None:
             return
@@ -238,10 +238,8 @@ class FictitiousSelfPlayManager(PolicyMappingManager):
         returns = result[ENV_RUNNER_RESULTS].get(EPISODE_MODULE_RETURN_MEAN, {})
         scales = {
             module_id: self.wolf_fn(returns[module_id])
-            for module_id, forces in teams.items()
-            if len(set(forces)) == 1
-            and module_id in returns
-            and np.isfinite(returns[module_id])
+            for module_id in modules
+            if module_id in returns and np.isfinite(returns[module_id])
         }
         result["wolf"] = update_learners(trainer.learner_group, scales)
 
@@ -323,14 +321,10 @@ def force_for(agent_id: str) -> str:
     raise ValueError(f"Unknown agent: {agent_id}")
 
 
-def create_manager(
-    settings: SelfPlayConfig, *, shared: bool
-) -> FictitiousSelfPlayManager | None:
-    """同一方策しか使えない構成では勝敗による学習率制御を禁止する。"""
+def create_manager(settings: SelfPlayConfig) -> FictitiousSelfPlayManager | None:
+    """設定に従って陣営単位で戦略を選ぶ。"""
     if settings.mode == "disabled":
         return None
-    if settings.wolf.enabled and shared and settings.num_subpolicies == 1:
-        raise ValueError("WoLFで方策を共有するには2戦略以上が必要です")
     if settings.mode == "self_play":
         return SelfPlayManager(force_for, history_limit=settings.history_limit)
     return FictitiousSelfPlayManager(

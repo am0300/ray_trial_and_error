@@ -30,24 +30,23 @@ def collect_match(
     """断片をまたぐユニットを一度だけ数え、撃破前のリターンも含める。"""
     seen: set[str] = set()
     counts = {"blufor": 0, "redfor": 0}
-    returns = {"blufor": 0.0, "redfor": 0.0}
-    ids: dict[str, str] = {}
+    returns: dict[str, dict[str, float]] = {"blufor": {}, "redfor": {}}
     for chunk in chain(previous, (episode,)):
         for agent, part in chunk.agent_episodes.items():
             team = team_for(agent)
-            returns[team] += float(part.get_return())
+            scores = returns[team]
+            scores[part.module_id] = scores.get(part.module_id, 0.0) + float(
+                part.get_return()
+            )
             if agent in seen:
                 continue
             seen.add(agent)
-            ids[team] = part.module_id
             counts[team] += 1
 
     pair = episode.custom_data.get(_PAIR, {})
     return MatchResult(
-        attacker_id=ids["blufor"],
-        defender_id=ids["redfor"],
-        attacker_return=returns["blufor"],
-        defender_return=returns["redfor"],
+        attacker_returns=returns["blufor"],
+        defender_returns=returns["redfor"],
         attacker_count=counts["blufor"],
         defender_count=counts["redfor"],
         attacker_strategy=pair.get("blufor", 0),

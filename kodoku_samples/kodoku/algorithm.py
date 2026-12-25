@@ -59,7 +59,7 @@ def get_algorithm_config(
     if options.mode != "disabled":
         if policy_mapping_manager is not None:
             raise ValueError("自己対戦設定と明示的なマネージャーは併用できません")
-        policy_mapping_manager = create_manager(options, shared="common" in spaces)
+        policy_mapping_manager = create_manager(options)
 
     router = MatchRouter(mapping, policy_mapping_manager, options)
     specs = _module_specs(spaces, policy_mapping_manager)

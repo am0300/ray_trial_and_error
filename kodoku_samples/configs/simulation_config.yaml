@@ -1,7 +1,7 @@
 # asymmetric: 防衛線の突破戦、symmetric: 両軍共通の撃破戦
 battle_mode: asymmetric
-# true で両軍が common を共有。false では atk と def を個別に学習する。
-share_policy: false
+# team は陣営ごと、individual はユニットごとに独立した方策を学習する。
+policy_sharing: team
 
 depth: 2.0
 width: 1.0

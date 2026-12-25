@@ -64,7 +64,7 @@ class SimpleBattlefieldEnv(MultiEnvWrapper):
         ]
         self.agents = self.possible_agents.copy()
         self._modules = {
-            agent: "common" if self.config.share_policy else agent[:3]
+            agent: agent[:3] if self.config.policy_sharing == "team" else agent
             for agent in self.agents
         }
         spaces_by_module = self.get_spaces()
