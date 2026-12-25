@@ -82,12 +82,11 @@ def test_tune_individual_strategy_weights(tmp_path, monkeypatch):
     from kodoku.self_play.callbacks import LogCallbacks
 
     monkeypatch.chdir(tmp_path)
-    directory = tmp_path / "saved"
-    directory.mkdir()
-    (directory / "module_state.pkl").touch()
+    path = tmp_path / "saved.npz"
+    path.touch()
     train, sim = load_configs()
     sim["policy_sharing"] = "individual"
-    train["initial_weights"] = {"atk0_1": "saved", "def0_0": None}
+    train["initial_weights"] = {"atk": "saved.npz", "def": None}
     train["multi_agent"]["policies_to_train"] = ["atk0_1"]
     options = SelfPlayConfig(mode="fictitious_self_play", num_subpolicies=2)
     tuner = Mock()
@@ -100,8 +99,52 @@ def test_tune_individual_strategy_weights(tmp_path, monkeypatch):
     cfg = tuner.call_args.kwargs["param_space"]
     specs = cfg.rl_module_spec.rl_module_specs
     assert len(specs) == 2 * (sim["atk_num"] + sim["def_num"])
-    assert {
-        mid: spec.load_state_path for mid, spec in specs.items() if spec.load_state_path
-    } == {"atk0_1": str(directory)}
+    assert cfg.callbacks_on_algorithm_init.args == ({"atk": path},)
     assert cfg.policies_to_train == ["atk0_1"]
-    assert train["initial_weights"]["atk0_1"] == "saved"
+    assert train["initial_weights"]["atk"] == "saved.npz"
+
+
+@pytest.mark.parametrize("invalid", ["id", "shape", "dtype"])
+def test_invalid_team_weights_do_not_partially_apply(tmp_path, invalid):
+    import numpy as np
+
+    from kodoku.weights import initial_weights_callback
+
+    algo = Mock()
+    algo.config.policies = {"atk0", "def0"}
+    algo.get_weights.side_effect = lambda ids: {
+        mid: {"w": np.ones(2, dtype=np.float32)} for mid in ids
+    }
+    attack = tmp_path / "atk.npz"
+    defense = tmp_path / "def.npz"
+    np.savez(attack, team="atk", **{"atk0/w": np.zeros(2, dtype=np.float32)})
+    key = "def1/w" if invalid == "id" else "def0/w"
+    value = np.zeros(
+        3 if invalid == "shape" else 2,
+        dtype=np.float64 if invalid == "dtype" else np.float32,
+    )
+    np.savez(defense, team="def", **{key: value})
+    initialize = initial_weights_callback({"atk": str(attack), "def": str(defense)})
+    with pytest.raises(ValueError, match="def.npz"):
+        initialize(algorithm=algo)
+    algo.set_state.assert_not_called()
+
+
+def test_single_file_preserves_unit_and_strategy_numbers(tmp_path):
+    import numpy as np
+
+    from kodoku.weights import initial_weights_callback, save_team_weights
+
+    algo = Mock()
+    ids = ["atk10_1", "atk0_0", "atk0_1", "atk10_0", "def0_0"]
+    weights = {mid: {"w": np.array([i])} for i, mid in enumerate(ids)}
+    algo.config.policies = set(ids)
+    algo.get_weights.side_effect = lambda keys: {k: weights[k] for k in keys}
+    path = save_team_weights(algo, tmp_path / "atk.npz", "atk")
+    assert list(tmp_path.iterdir()) == [path]
+    initialize = initial_weights_callback({"atk": str(path), "def": None})
+    initialize(algorithm=algo)
+    restored = algo.set_state.call_args.args[0]["learner_group"]["learner"]["rl_module"]
+    assert set(restored) == set(ids[:-1])
+    for mid, params in restored.items():
+        np.testing.assert_array_equal(params["w"], weights[mid]["w"])
